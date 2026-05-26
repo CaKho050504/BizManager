@@ -12,9 +12,11 @@ public static class DataSeeder
     {
         await SeedRolesAsync(db);
         await SeedUsersAsync(db);
+        await SeedBaseCodesAsync(db);
         await SeedContractTypesAsync(db);
         await SeedTerritoriesAsync(db);
         await SeedSeoCategoriesAsync(db);
+        await SeedSystemSettingsAsync(db);
     }
 
     // ── Roles & Permissions ─────────────────────────────────────────────────
@@ -240,6 +242,117 @@ public static class DataSeeder
             new SeoCategory { Name = "Tin tức", Slug = "tin-tuc", CreatedBy = "system" },
             new SeoCategory { Name = "Hướng dẫn", Slug = "huong-dan", CreatedBy = "system" },
             new SeoCategory { Name = "Kiến thức ngành", Slug = "kien-thuc-nganh", CreatedBy = "system" }
+        );
+        await db.SaveChangesAsync();
+    }
+
+    // ── BaseCodes ────────────────────────────────────────────────────────────
+    private static async Task SeedBaseCodesAsync(AppDbContext db)
+    {
+        if (await db.BaseCodeGroups.AnyAsync()) return;
+
+        var groups = new List<BaseCodeGroup>
+        {
+            new()
+            {
+                Code = "CUSTOMER_TYPE", Name = "Loại khách hàng", IsSystem = true, CreatedBy = "system",
+                BaseCodes =
+                [
+                    new() { Code = "ENTERPRISE", Name = "Doanh nghiệp", SortOrder = 1, IsDefault = false, CreatedBy = "system" },
+                    new() { Code = "SME", Name = "SME / Vừa và nhỏ", SortOrder = 2, IsDefault = true, CreatedBy = "system" },
+                    new() { Code = "INDIVIDUAL", Name = "Cá nhân", SortOrder = 3, CreatedBy = "system" },
+                    new() { Code = "AGENCY", Name = "Đại lý / Phân phối", SortOrder = 4, CreatedBy = "system" },
+                ]
+            },
+            new()
+            {
+                Code = "CUSTOMER_SOURCE", Name = "Nguồn khách hàng", IsSystem = true, CreatedBy = "system",
+                BaseCodes =
+                [
+                    new() { Code = "WEBSITE", Name = "Website", SortOrder = 1, CreatedBy = "system" },
+                    new() { Code = "REFERRAL", Name = "Giới thiệu", SortOrder = 2, CreatedBy = "system" },
+                    new() { Code = "COLD_CALL", Name = "Cold call", SortOrder = 3, CreatedBy = "system" },
+                    new() { Code = "SOCIAL", Name = "Mạng xã hội", SortOrder = 4, CreatedBy = "system" },
+                    new() { Code = "EVENT", Name = "Sự kiện / Hội chợ", SortOrder = 5, CreatedBy = "system" },
+                    new() { Code = "OTHER", Name = "Khác", SortOrder = 99, CreatedBy = "system" },
+                ]
+            },
+            new()
+            {
+                Code = "INDUSTRY", Name = "Ngành nghề", IsSystem = true, CreatedBy = "system",
+                BaseCodes =
+                [
+                    new() { Code = "IT", Name = "Công nghệ thông tin", SortOrder = 1, CreatedBy = "system" },
+                    new() { Code = "RETAIL", Name = "Bán lẻ / Thương mại", SortOrder = 2, CreatedBy = "system" },
+                    new() { Code = "MANUFACTURE", Name = "Sản xuất", SortOrder = 3, CreatedBy = "system" },
+                    new() { Code = "CONSTRUCTION", Name = "Xây dựng", SortOrder = 4, CreatedBy = "system" },
+                    new() { Code = "FOOD", Name = "Thực phẩm & Đồ uống", SortOrder = 5, CreatedBy = "system" },
+                    new() { Code = "EDUCATION", Name = "Giáo dục", SortOrder = 6, CreatedBy = "system" },
+                    new() { Code = "HEALTHCARE", Name = "Y tế", SortOrder = 7, CreatedBy = "system" },
+                    new() { Code = "FINANCE", Name = "Tài chính / Ngân hàng", SortOrder = 8, CreatedBy = "system" },
+                    new() { Code = "LOGISTICS", Name = "Vận tải / Logistics", SortOrder = 9, CreatedBy = "system" },
+                    new() { Code = "OTHER", Name = "Khác", SortOrder = 99, CreatedBy = "system" },
+                ]
+            },
+            new()
+            {
+                Code = "ACTIVITY_TYPE", Name = "Loại hoạt động CRM", IsSystem = true, CreatedBy = "system",
+                BaseCodes =
+                [
+                    new() { Code = "CALL", Name = "Gọi điện", SortOrder = 1, IsDefault = false, CreatedBy = "system" },
+                    new() { Code = "MEETING", Name = "Gặp mặt", SortOrder = 2, CreatedBy = "system" },
+                    new() { Code = "EMAIL", Name = "Email", SortOrder = 3, CreatedBy = "system" },
+                    new() { Code = "DEMO", Name = "Demo sản phẩm", SortOrder = 4, CreatedBy = "system" },
+                    new() { Code = "PROPOSAL", Name = "Gửi đề xuất", SortOrder = 5, CreatedBy = "system" },
+                    new() { Code = "FOLLOWUP", Name = "Follow-up", SortOrder = 6, CreatedBy = "system" },
+                    new() { Code = "NOTE", Name = "Ghi chú", SortOrder = 7, CreatedBy = "system" },
+                ]
+            },
+            new()
+            {
+                Code = "GENDER", Name = "Giới tính", IsSystem = true, CreatedBy = "system",
+                BaseCodes =
+                [
+                    new() { Code = "MALE", Name = "Nam", SortOrder = 1, CreatedBy = "system" },
+                    new() { Code = "FEMALE", Name = "Nữ", SortOrder = 2, CreatedBy = "system" },
+                    new() { Code = "OTHER", Name = "Khác", SortOrder = 3, CreatedBy = "system" },
+                ]
+            },
+            new()
+            {
+                Code = "NOTIFICATION_TYPE", Name = "Loại thông báo", IsSystem = true, CreatedBy = "system",
+                BaseCodes =
+                [
+                    new() { Code = "INFO", Name = "Thông tin", SortOrder = 1, CreatedBy = "system" },
+                    new() { Code = "WARNING", Name = "Cảnh báo", SortOrder = 2, CreatedBy = "system" },
+                    new() { Code = "SUCCESS", Name = "Thành công", SortOrder = 3, CreatedBy = "system" },
+                    new() { Code = "ERROR", Name = "Lỗi", SortOrder = 4, CreatedBy = "system" },
+                ]
+            },
+        };
+
+        db.BaseCodeGroups.AddRange(groups);
+        await db.SaveChangesAsync();
+    }
+
+    // ── System Settings ──────────────────────────────────────────────────────
+    private static async Task SeedSystemSettingsAsync(AppDbContext db)
+    {
+        if (await db.SystemSettings.AnyAsync()) return;
+
+        db.SystemSettings.AddRange(
+            new SystemSetting { Key = "App.Name", Value = "BizManager", Group = "General", IsPublic = true, Description = "Tên ứng dụng", CreatedBy = "system" },
+            new SystemSetting { Key = "App.Version", Value = "1.0.0", Group = "General", IsPublic = true, Description = "Phiên bản", CreatedBy = "system" },
+            new SystemSetting { Key = "App.Language", Value = "vi-VN", Group = "General", IsPublic = true, Description = "Ngôn ngữ mặc định", CreatedBy = "system" },
+            new SystemSetting { Key = "App.Currency", Value = "VND", Group = "General", IsPublic = true, Description = "Đơn vị tiền tệ", CreatedBy = "system" },
+            new SystemSetting { Key = "Email.SmtpHost", Value = "", Group = "Email", Description = "SMTP host", CreatedBy = "system" },
+            new SystemSetting { Key = "Email.SmtpPort", Value = "587", Group = "Email", Description = "SMTP port", CreatedBy = "system" },
+            new SystemSetting { Key = "Email.SenderName", Value = "BizManager", Group = "Email", Description = "Tên người gửi", CreatedBy = "system" },
+            new SystemSetting { Key = "SEO.DefaultLanguage", Value = "vi", Group = "SEO", IsPublic = true, Description = "Ngôn ngữ SEO mặc định", CreatedBy = "system" },
+            new SystemSetting { Key = "SEO.ArticleMinWords", Value = "800", Group = "SEO", Description = "Số từ tối thiểu mỗi bài", CreatedBy = "system" },
+            new SystemSetting { Key = "SEO.ArticleMaxWords", Value = "1500", Group = "SEO", Description = "Số từ tối đa mỗi bài", CreatedBy = "system" },
+            new SystemSetting { Key = "Upload.MaxFileSizeMB", Value = "20", Group = "Upload", Description = "Kích thước file tối đa (MB)", CreatedBy = "system" },
+            new SystemSetting { Key = "Upload.AllowedExtensions", Value = ".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg", Group = "Upload", Description = "Định dạng file cho phép", CreatedBy = "system" }
         );
         await db.SaveChangesAsync();
     }

@@ -11,8 +11,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
+    // Reference data
+    public DbSet<BaseCodeGroup> BaseCodeGroups => Set<BaseCodeGroup>();
+    public DbSet<BaseCode> BaseCodes => Set<BaseCode>();
+
     // CRM
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<CustomerContact> CustomerContacts => Set<CustomerContact>();
+    public DbSet<CustomerActivity> CustomerActivities => Set<CustomerActivity>();
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractType> ContractTypes => Set<ContractType>();
 
@@ -22,11 +28,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<SubTerritory> SubTerritories => Set<SubTerritory>();
     public DbSet<Area> Areas => Set<Area>();
 
+    // HR
+    public DbSet<Employee> Employees => Set<Employee>();
+
     // SEO
     public DbSet<SeoKeyword> SeoKeywords => Set<SeoKeyword>();
+    public DbSet<SeoKeywordRanking> SeoKeywordRankings => Set<SeoKeywordRanking>();
     public DbSet<SeoArticle> SeoArticles => Set<SeoArticle>();
     public DbSet<SeoCategory> SeoCategories => Set<SeoCategory>();
     public DbSet<SeoLog> SeoLogs => Set<SeoLog>();
+
+    // System
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<FileAttachment> FileAttachments => Set<FileAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
