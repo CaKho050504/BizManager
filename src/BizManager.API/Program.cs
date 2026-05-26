@@ -41,9 +41,14 @@ builder.Services.AddAuthorization();
 
 // DI
 builder.Services.AddScoped<IJwtService, JwtService>();
-builder.Services.AddScoped<IAiService, GptService>();
+builder.Services.AddScoped<IAiService, OpenRouterService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("OpenRouter", client =>
+{
+    var timeoutSeconds = builder.Configuration.GetValue("OpenRouter:TimeoutSeconds", 300);
+    client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+});
 
 // CORS
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>

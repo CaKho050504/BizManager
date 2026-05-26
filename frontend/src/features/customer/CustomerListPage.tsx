@@ -1,42 +1,747 @@
-import { Table, Button, Input, Space, Tag } from 'antd'
-import { PlusOutlined, SearchOutlined } from '@ant-design/icons'
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import {
+  Table, Button, Input, Space, Tag, Tabs, Card, Col, Row, Modal, Form,
+  Select, DatePicker, InputNumber, Timeline, Typography, Dropdown,
+  Tooltip, Badge, Avatar, Divider, Empty, Spin, message,
+} from 'antd'
+import {
+  PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
+  ReloadOutlined, UnorderedListOutlined, AppstoreOutlined,
+  PhoneOutlined, MailOutlined, TeamOutlined,
+  FileTextOutlined, EllipsisOutlined, GlobalOutlined, InfoCircleOutlined,
+  InteractionOutlined, FieldTimeOutlined, HistoryOutlined,
+} from '@ant-design/icons'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
+import { fmtVnd } from '../../lib/format'
+import PageHeader from '../../components/common/PageHeader'
+import dayjs from 'dayjs'
+
+const { Text, Paragraph } = Typography
+const { TextArea } = Input
+
+interface Customer {
+  id: string
+  code: string
+  name: string
+  shortName?: string
+  phone?: string
+  phone2?: string
+  email?: string
+  website?: string
+  address?: string
+  taxCode?: string
+  representative?: string
+  representativeTitle?: string
+  status: string
+  source?: string
+  industry?: string
+  annualRevenue?: number
+  employeeCount?: number
+  firstContactDate?: string
+  note?: string
+  areaId?: string
+  assignedEmployeeId?: string
+  customerTypeId?: string
+  createdAt: string
+}
+
+interface CustomerContact {
+  id: string
+  fullName: string
+  title?: string
+  department?: string
+  phone?: string
+  email?: string
+  isPrimary: boolean
+  note?: string
+}
+
+interface CustomerActivity {
+  id: string
+  activityType: string
+  subject: string
+  content?: string
+  activityDate: string
+  outcome?: string
+  nextFollowUpDate?: string
+  createdAt: string
+}
+
+interface CustomerDetailResponse extends Customer {
+  modifiedAt?: string
+  contacts: CustomerContact[]
+  activities: CustomerActivity[]
+}
+
+const STATUS_DEFS = [
+  { value: 'Potential', label: 'Tiềm năng',    color: 'blue',   borderColor: '#1890ff', desc: 'Khách hàng mới tiếp cận' },
+  { value: 'Active',    label: 'Đang hợp tác', color: 'green',  borderColor: '#52c41a', desc: 'Có hợp đồng đang hiệu lực' },
+  { value: 'Inactive',  label: 'Tạm ngưng',    color: 'orange', borderColor: '#fa8c16', desc: 'Ngưng giao dịch tạm thời' },
+  { value: 'Lost',      label: 'Đã mất',       color: 'red',    borderColor: '#ff4d4f', desc: 'Thất bại, ngưng hợp tác' },
+]
+
+const SOURCE_OPTIONS = [
+  { value: 'WEBSITE',   label: 'Website doanh nghiệp' },
+  { value: 'SOCIAL',    label: 'Mạng xã hội (Facebook, LinkedIn)' },
+  { value: 'REFERRAL',  label: 'Khách hàng giới thiệu' },
+  { value: 'EVENT',     label: 'Sự kiện / Hội chợ' },
+  { value: 'COLD_CALL', label: 'Cold Calling / Telesale' },
+  { value: 'OTHER',     label: 'Nguồn khác' },
+]
+
+const INDUSTRY_OPTIONS = [
+  { value: 'TECH',          label: 'Công nghệ / Phần mềm' },
+  { value: 'AUTO',          label: 'Ô tô / Vận tải' },
+  { value: 'LOGISTICS',     label: 'Logistics / Chuỗi cung ứng' },
+  { value: 'RETAIL',        label: 'Bán lẻ / FMCG' },
+  { value: 'FINANCE',       label: 'Tài chính / Ngân hàng' },
+  { value: 'MANUFACTURING', label: 'Sản xuất / Công nghiệp' },
+  { value: 'OTHER',         label: 'Khác' },
+]
+
+const ACTIVITY_TYPES = [
+  { value: 'CALL',    label: 'Cuộc gọi điện',          icon: <PhoneOutlined style={{ color: '#1890ff' }} /> },
+  { value: 'EMAIL',   label: 'Gửi Email',               icon: <MailOutlined  style={{ color: '#52c41a' }} /> },
+  { value: 'MEETING', label: 'Họp mặt / Gặp trực tiếp', icon: <TeamOutlined  style={{ color: '#722ed1' }} /> },
+  { value: 'OTHER',   label: 'Ghi chú khác',            icon: <FileTextOutlined style={{ color: '#fa8c16' }} /> },
+]
+
+function getStatusBadge(status: string) {
+  const found = STATUS_DEFS.find(s => s.value === status)
+  return <Tag color={found?.color ?? 'default'}>{found?.label ?? status}</Tag>
+}
 
 export default function CustomerListPage() {
-  const { data, isLoading } = useQuery({
-    queryKey: ['customers'],
-    queryFn: () => api.get('/customers').then(r => r.data),
+  const queryClient = useQueryClient()
+  const [form] = Form.useForm()
+  const [activityForm] = Form.useForm()
+
+  const [activeTab, setActiveTab]         = useState('list')
+  const [search, setSearch]               = useState('')
+  const [statusFilter, setStatusFilter]   = useState<string | undefined>()
+  const [sourceFilter, setSourceFilter]   = useState<string | undefined>()
+  const [industryFilter, setIndustryFilter] = useState<string | undefined>()
+  const [page, setPage]                   = useState(1)
+  const [pageSize, setPageSize]           = useState(20)
+  const [upsertOpen, setUpsertOpen]       = useState(false)
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null)
+  const [detailCustomerId, setDetailCustomerId]     = useState<string | null>(null)
+
+  const { data: customerData, isLoading, refetch } = useQuery({
+    queryKey: ['customers', search, statusFilter, sourceFilter, industryFilter, page, pageSize],
+    queryFn: () => api.get('/customers', {
+      params: {
+        search: search || undefined,
+        status: statusFilter || undefined,
+        source: sourceFilter || undefined,
+        industry: industryFilter || undefined,
+        page,
+        pageSize,
+      },
+    }).then(r => r.data as { total: number; page: number; pageSize: number; items: Customer[] }),
   })
 
+  const { data: detailData, isLoading: detailLoading } = useQuery({
+    queryKey: ['customer-detail', detailCustomerId],
+    queryFn: () => api.get(`/customers/${detailCustomerId}`).then(r => r.data as CustomerDetailResponse),
+    enabled: !!detailCustomerId,
+  })
+
+  const upsertMutation = useMutation({
+    mutationFn: (values: Partial<Customer>) =>
+      selectedCustomerId
+        ? api.put(`/customers/${selectedCustomerId}`, values)
+        : api.post('/customers', values),
+    onSuccess: () => {
+      message.success(selectedCustomerId ? 'Cập nhật khách hàng thành công!' : 'Tạo mới khách hàng thành công!')
+      setUpsertOpen(false)
+      form.resetFields()
+      setSelectedCustomerId(null)
+      queryClient.invalidateQueries({ queryKey: ['customers'] })
+      if (detailCustomerId) queryClient.invalidateQueries({ queryKey: ['customer-detail', detailCustomerId] })
+    },
+    onError: (err: { response?: { data?: { message?: string } } }) => {
+      message.error(err.response?.data?.message ?? 'Đã xảy ra lỗi, vui lòng kiểm tra lại.')
+    },
+  })
+
+  const updateStatusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.patch(`/customers/${id}/status`, { status }),
+    onSuccess: (_, { id, status }) => {
+      message.success(`Đã cập nhật trạng thái sang: ${STATUS_DEFS.find(s => s.value === status)?.label}`)
+      queryClient.invalidateQueries({ queryKey: ['customers'] })
+      if (detailCustomerId === id) queryClient.invalidateQueries({ queryKey: ['customer-detail', id] })
+    },
+    onError: () => { message.error('Cập nhật trạng thái thất bại!') },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/customers/${id}`),
+    onSuccess: () => {
+      message.success('Xóa khách hàng thành công!')
+      queryClient.invalidateQueries({ queryKey: ['customers'] })
+    },
+    onError: () => { message.error('Không thể xóa khách hàng này. Vui lòng kiểm tra lại liên kết hợp đồng.') },
+  })
+
+  const addActivityMutation = useMutation({
+    mutationFn: (values: Partial<CustomerActivity>) =>
+      api.post(`/customers/${detailCustomerId}/activities`, values),
+    onSuccess: () => {
+      message.success('Đã lưu lịch sử hoạt động!')
+      activityForm.resetFields()
+      queryClient.invalidateQueries({ queryKey: ['customer-detail', detailCustomerId] })
+    },
+    onError: () => { message.error('Ghi nhận hoạt động thất bại!') },
+  })
+
+  const handleDragStart = (e: React.DragEvent, id: string) => e.dataTransfer.setData('customerId', id)
+  const handleDrop = (e: React.DragEvent, newStatus: string) => {
+    e.preventDefault()
+    const id = e.dataTransfer.getData('customerId')
+    if (id) updateStatusMutation.mutate({ id, status: newStatus })
+  }
+
+  const handleEditClick = (record: Customer) => {
+    setSelectedCustomerId(record.id)
+    form.setFieldsValue({ ...record, firstContactDate: record.firstContactDate ? dayjs(record.firstContactDate) : null })
+    setUpsertOpen(true)
+  }
+
+  const handleDeleteClick = (id: string) => {
+    Modal.confirm({
+      title: 'Xác nhận xóa',
+      content: 'Bạn có chắc chắn muốn xóa khách hàng này khỏi hệ thống? Hành động này không thể hoàn tác.',
+      okText: 'Xóa', okType: 'danger', cancelText: 'Hủy',
+      onOk: () => deleteMutation.mutateAsync(id),
+    })
+  }
+
+  const handleResetFilters = () => {
+    setSearch(''); setStatusFilter(undefined); setSourceFilter(undefined)
+    setIndustryFilter(undefined); setPage(1)
+  }
+
   const columns = [
-    { title: 'Mã KH', dataIndex: 'code', width: 120 },
-    { title: 'Tên khách hàng', dataIndex: 'name' },
-    { title: 'Điện thoại', dataIndex: 'phone' },
-    { title: 'Email', dataIndex: 'email' },
     {
-      title: 'Trạng thái', dataIndex: 'status',
-      render: (v: string) => <Tag color={v === 'Active' ? 'green' : 'default'}>{v}</Tag>
+      title: 'Mã KH', dataIndex: 'code', width: 110,
+      render: (v: string, record: Customer) => (
+        <Button type="link" size="small" style={{ padding: 0, fontWeight: 600 }} onClick={() => setDetailCustomerId(record.id)}>
+          {v}
+        </Button>
+      ),
     },
     {
-      title: '', key: 'action',
-      render: () => <Space><Button size="small">Sửa</Button><Button size="small" danger>Xóa</Button></Space>
+      title: 'Tên khách hàng', dataIndex: 'name',
+      render: (v: string, record: Customer) => (
+        <div>
+          <Text strong>{v}</Text>
+          {record.shortName && <div style={{ fontSize: 11, color: '#8c8c8c' }}>{record.shortName}</div>}
+        </div>
+      ),
+    },
+    {
+      title: 'Điện thoại', dataIndex: 'phone', width: 130,
+      render: (v?: string) => v ? <Space size={4}><PhoneOutlined style={{ color: '#bfbfbf' }} />{v}</Space> : '–',
+    },
+    {
+      title: 'Email', dataIndex: 'email',
+      render: (v?: string) => v ? <Space size={4}><MailOutlined style={{ color: '#bfbfbf' }} />{v}</Space> : '–',
+    },
+    {
+      title: 'Ngành nghề', dataIndex: 'industry', width: 150,
+      render: (v?: string) => INDUSTRY_OPTIONS.find(o => o.value === v)?.label ?? v ?? '–',
+    },
+    { title: 'Trạng thái', dataIndex: 'status', width: 130, render: (v: string) => getStatusBadge(v) },
+    {
+      title: 'Hành động', key: 'action', width: 140, align: 'right' as const,
+      render: (_: unknown, record: Customer) => (
+        <Space size={4}>
+          <Tooltip title="Xem chi tiết">
+            <Button size="small" type="text" icon={<InfoCircleOutlined />} onClick={() => setDetailCustomerId(record.id)} />
+          </Tooltip>
+          <Tooltip title="Sửa">
+            <Button size="small" type="text" icon={<EditOutlined />} onClick={() => handleEditClick(record)} />
+          </Tooltip>
+          <Tooltip title="Xóa">
+            <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => handleDeleteClick(record.id)} />
+          </Tooltip>
+        </Space>
+      ),
     },
   ]
 
   return (
-    <>
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Input prefix={<SearchOutlined />} placeholder="Tìm kiếm khách hàng..." style={{ width: 280 }} />
-        <Button type="primary" icon={<PlusOutlined />}>Thêm khách hàng</Button>
-      </Space>
-      <Table
-        rowKey="id"
-        columns={columns}
-        dataSource={data?.items ?? []}
-        loading={isLoading}
-        pagination={{ pageSize: 20 }}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <PageHeader
+        title="Quản lý khách hàng (CRM)"
+        breadcrumbs={[{ title: 'Khách hàng' }]}
+        actions={
+          <Button type="primary" icon={<PlusOutlined />}
+            onClick={() => { setSelectedCustomerId(null); form.resetFields(); setUpsertOpen(true) }}>
+            Thêm khách hàng
+          </Button>
+        }
       />
-    </>
+
+      <Card styles={{ body: { padding: '12px 16px' } }} bordered={false}>
+        <Row gutter={[12, 12]} align="middle">
+          <Col xs={24} sm={8} md={6}>
+            <Input
+              prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+              placeholder="Mã, tên, SĐT, email..."
+              value={search}
+              onChange={e => { setSearch(e.target.value); setPage(1) }}
+              allowClear
+            />
+          </Col>
+          <Col xs={12} sm={4} md={4}>
+            <Select style={{ width: '100%' }} placeholder="Trạng thái" value={statusFilter}
+              onChange={v => { setStatusFilter(v); setPage(1) }} allowClear
+              options={STATUS_DEFS.map(s => ({ value: s.value, label: s.label }))} />
+          </Col>
+          <Col xs={12} sm={6} md={5}>
+            <Select style={{ width: '100%' }} placeholder="Ngành nghề" value={industryFilter}
+              onChange={v => { setIndustryFilter(v); setPage(1) }} allowClear
+              options={INDUSTRY_OPTIONS} />
+          </Col>
+          <Col xs={12} sm={6} md={5}>
+            <Select style={{ width: '100%' }} placeholder="Nguồn khách hàng" value={sourceFilter}
+              onChange={v => { setSourceFilter(v); setPage(1) }} allowClear
+              options={SOURCE_OPTIONS} />
+          </Col>
+          <Col xs={12} sm={6} md={4}>
+            <Space>
+              <Button icon={<ReloadOutlined />} onClick={handleResetFilters}>Reset</Button>
+              <Tooltip title="Tải lại dữ liệu">
+                <Button icon={<InteractionOutlined />} onClick={() => refetch()} />
+              </Tooltip>
+            </Space>
+          </Col>
+        </Row>
+      </Card>
+
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        type="card"
+        tabBarExtraContent={
+          <Tag color="blue" style={{ marginBottom: 8 }}>Tổng số Leads: {customerData?.total ?? 0}</Tag>
+        }
+        items={[
+          {
+            key: 'list',
+            label: <span><UnorderedListOutlined />Dạng danh sách</span>,
+            children: (
+              <Card bordered={false} styles={{ body: { padding: 0 } }}>
+                <Table
+                  columns={columns}
+                  dataSource={customerData?.items ?? []}
+                  loading={isLoading}
+                  rowKey="id"
+                  pagination={{
+                    current: page, pageSize, total: customerData?.total ?? 0,
+                    showSizeChanger: true, pageSizeOptions: ['10', '20', '50'],
+                    onChange: (p, ps) => { setPage(p); setPageSize(ps) },
+                    showTotal: total => `Tổng cộng ${total} khách hàng`,
+                  }}
+                  size="middle"
+                  scroll={{ x: 900 }}
+                />
+              </Card>
+            ),
+          },
+          {
+            key: 'kanban',
+            label: <span><AppstoreOutlined />Phễu Kanban</span>,
+            children: (
+              <Row gutter={[12, 12]} style={{ overflowX: 'auto', flexWrap: 'nowrap', paddingBottom: 8, minHeight: 'calc(100vh - 320px)' }}>
+                {STATUS_DEFS.map(statusCol => {
+                  const colCustomers = customerData?.items.filter(c => c.status === statusCol.value) ?? []
+                  return (
+                    <Col key={statusCol.value} style={{ minWidth: 280, maxWidth: 350, flex: 1 }}
+                      onDragOver={e => e.preventDefault()}
+                      onDrop={e => handleDrop(e, statusCol.value)}>
+                      <div style={{
+                        background: '#f5f5f5', borderRadius: 8, padding: 12,
+                        height: '100%', display: 'flex', flexDirection: 'column',
+                        borderTop: `4px solid ${statusCol.borderColor}`,
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                          <div>
+                            <Text strong style={{ fontSize: 14 }}>{statusCol.label}</Text>
+                            <div style={{ fontSize: 11, color: '#8c8c8c' }}>{statusCol.desc}</div>
+                          </div>
+                          <Badge count={colCustomers.length} showZero color="#bfbfbf" />
+                        </div>
+
+                        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {colCustomers.length === 0 ? (
+                            <div style={{ padding: '24px 0', textAlign: 'center', background: '#fafafa', borderRadius: 6, border: '1px dashed #e8e8e8' }}>
+                              <Text type="secondary" style={{ fontSize: 12 }}>Kéo thả khách hàng vào đây</Text>
+                            </div>
+                          ) : colCustomers.map(cust => (
+                            <Card key={cust.id} size="small" bordered={false} hoverable draggable
+                              onDragStart={e => handleDragStart(e, cust.id)}
+                              styles={{ body: { padding: 10 } }}
+                              style={{ cursor: 'grab', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', borderRadius: 6 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                                <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, fontSize: 13 }}
+                                  onClick={() => setDetailCustomerId(cust.id)}>
+                                  {cust.code}
+                                </Button>
+                                <Dropdown trigger={['click']} menu={{ items: [
+                                  { key: 'view',   label: 'Xem chi tiết', icon: <InfoCircleOutlined />, onClick: () => setDetailCustomerId(cust.id) },
+                                  { key: 'edit',   label: 'Sửa',          icon: <EditOutlined />,       onClick: () => handleEditClick(cust) },
+                                  { key: 'delete', label: 'Xóa', danger: true, icon: <DeleteOutlined />, onClick: () => handleDeleteClick(cust.id) },
+                                ]}}>
+                                  <Button size="small" type="text" icon={<EllipsisOutlined />} />
+                                </Dropdown>
+                              </div>
+
+                              <div style={{ margin: '4px 0 8px' }}>
+                                <Text strong style={{ fontSize: 13 }}>{cust.name}</Text>
+                                {cust.shortName && <div style={{ fontSize: 11, color: '#8c8c8c' }}>{cust.shortName}</div>}
+                              </div>
+
+                              <Divider style={{ margin: '8px 0' }} />
+
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: '#595959' }}>
+                                {cust.phone    && <div><PhoneOutlined   style={{ marginRight: 4, color: '#bfbfbf' }} />{cust.phone}</div>}
+                                {cust.email    && <div><MailOutlined    style={{ marginRight: 4, color: '#bfbfbf' }} />{cust.email}</div>}
+                                {cust.industry && <div><GlobalOutlined  style={{ marginRight: 4, color: '#bfbfbf' }} />{INDUSTRY_OPTIONS.find(o => o.value === cust.industry)?.label ?? cust.industry}</div>}
+                              </div>
+                            </Card>
+                          ))}
+                        </div>
+                      </div>
+                    </Col>
+                  )
+                })}
+              </Row>
+            ),
+          },
+        ]}
+      />
+
+      {/* Add / Edit modal */}
+      <Modal
+        title={selectedCustomerId ? 'Cập nhật thông tin khách hàng' : 'Thêm mới khách hàng'}
+        open={upsertOpen}
+        onCancel={() => setUpsertOpen(false)}
+        onOk={() => form.submit()}
+        width={720} okText="Lưu dữ liệu" cancelText="Hủy"
+        confirmLoading={upsertMutation.isPending}
+      >
+        <Form form={form} layout="vertical"
+          onFinish={values => upsertMutation.mutate({
+            ...values,
+            firstContactDate: values.firstContactDate ? values.firstContactDate.toISOString() : null,
+          })}
+          initialValues={{ status: 'Potential' }}
+          style={{ marginTop: 16 }}>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Mã khách hàng" name="code" tooltip="Bỏ trống để hệ thống tự sinh mã tự động">
+                <Input placeholder="Ví dụ: KH-VINAMILK" disabled={!!selectedCustomerId} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Tên khách hàng" name="name" rules={[{ required: true, message: 'Nhập tên doanh nghiệp/khách hàng' }]}>
+                <Input placeholder="Công ty TNHH MTV..." />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Tên viết tắt / Thương hiệu" name="shortName">
+                <Input placeholder="Ví dụ: Vinamilk" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Trạng thái" name="status" rules={[{ required: true }]}>
+                <Select options={STATUS_DEFS.map(s => ({ value: s.value, label: s.label }))} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Điện thoại chính" name="phone">
+                <Input placeholder="028.xxxx.xxxx" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Điện thoại phụ / Hotline" name="phone2">
+                <Input placeholder="090.xxxx.xxx" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Email" name="email" rules={[{ type: 'email', message: 'Email không đúng định dạng' }]}>
+                <Input placeholder="info@doanhnghiep.com" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Website" name="website">
+                <Input placeholder="https://www.doanhnghiep.com" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Ngành nghề" name="industry">
+                <Select placeholder="Chọn ngành nghề" options={INDUSTRY_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Nguồn Lead" name="source">
+                <Select placeholder="Chọn nguồn" options={SOURCE_OPTIONS} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Doanh thu hàng năm (Ước lượng)" name="annualRevenue">
+                <InputNumber style={{ width: '100%' }}
+                  formatter={v => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={v => v!.replace(/\$\s?|(,*)/g, '')}
+                  placeholder="Ví dụ: 10,000,000,000" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Quy mô nhân sự" name="employeeCount">
+                <InputNumber style={{ width: '100%' }} placeholder="Ví dụ: 150" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Địa chỉ trụ sở chính" name="address">
+                <Input placeholder="Số 1, Đường Nguyễn Huệ, Quận 1..." />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Mã số thuế" name="taxCode">
+                <Input placeholder="010xxxxxx" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Người đại diện liên hệ" name="representative">
+                <Input placeholder="Nguyễn Văn A" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="Chức danh" name="representativeTitle">
+                <Input placeholder="Giám đốc kinh doanh / CEO..." />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Ngày tiếp cận đầu tiên" name="firstContactDate">
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item label="Ghi chú chi tiết" name="note">
+            <TextArea rows={3} placeholder="Ghi chú các yêu cầu đặc biệt của khách hàng..." />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Detail / timeline modal */}
+      <Modal
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Avatar style={{ backgroundColor: '#1890ff' }} icon={<TeamOutlined />} />
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>{detailData?.name}</div>
+              <div style={{ fontSize: 12, fontWeight: 400, color: '#8c8c8c' }}>Mã KH: {detailData?.code}</div>
+            </div>
+          </div>
+        }
+        open={!!detailCustomerId}
+        onCancel={() => setDetailCustomerId(null)}
+        footer={<Button onClick={() => setDetailCustomerId(null)}>Đóng lại</Button>}
+        width={950}
+        styles={{ body: { padding: '8px 24px' } }}
+      >
+        <Divider style={{ margin: '12px 0' }} />
+
+        {detailLoading ? (
+          <div style={{ padding: 40, textAlign: 'center' }}>
+            <Spin size="large" />
+          </div>
+        ) : detailData && (
+          <Row gutter={24}>
+            <Col xs={24} md={11} style={{ borderRight: '1px solid #f0f0f0', paddingRight: 20 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div>
+                  <Text strong style={{ fontSize: 14 }}><InfoCircleOutlined /> Thông tin chung</Text>
+                  <Row gutter={[8, 8]} style={{ fontSize: 13, marginTop: 8 }}>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Tên viết tắt:</Col>
+                    <Col span={14}><Text strong>{detailData.shortName ?? '–'}</Text></Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Trạng thái:</Col>
+                    <Col span={14}>{getStatusBadge(detailData.status)}</Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Ngành nghề:</Col>
+                    <Col span={14}>{INDUSTRY_OPTIONS.find(o => o.value === detailData.industry)?.label ?? detailData.industry ?? '–'}</Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Nguồn Lead:</Col>
+                    <Col span={14}>{SOURCE_OPTIONS.find(o => o.value === detailData.source)?.label ?? detailData.source ?? '–'}</Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Quy mô nhân sự:</Col>
+                    <Col span={14}>{detailData.employeeCount ? `${detailData.employeeCount} nhân sự` : '–'}</Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Doanh thu năm:</Col>
+                    <Col span={14} style={{ color: '#b58900', fontWeight: 600 }}>{fmtVnd(detailData.annualRevenue, true)}</Col>
+                  </Row>
+                </div>
+
+                <Divider style={{ margin: '6px 0' }} />
+
+                <div>
+                  <Text strong style={{ fontSize: 14 }}><PhoneOutlined /> Thông tin liên hệ</Text>
+                  <Row gutter={[8, 8]} style={{ fontSize: 13, marginTop: 8 }}>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Điện thoại chính:</Col>
+                    <Col span={14}><Text copyable={!!detailData.phone}>{detailData.phone ?? '–'}</Text></Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Điện thoại phụ:</Col>
+                    <Col span={14}>{detailData.phone2 ?? '–'}</Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Email nhận tin:</Col>
+                    <Col span={14}><Text copyable={!!detailData.email}>{detailData.email ?? '–'}</Text></Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Website công ty:</Col>
+                    <Col span={14}>
+                      {detailData.website
+                        ? <a href={detailData.website} target="_blank" rel="noreferrer">{detailData.website}</a>
+                        : '–'}
+                    </Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Địa chỉ văn phòng:</Col>
+                    <Col span={14}>{detailData.address ?? '–'}</Col>
+                  </Row>
+                </div>
+
+                <Divider style={{ margin: '6px 0' }} />
+
+                <div>
+                  <Text strong style={{ fontSize: 14 }}><TeamOutlined /> Đại diện pháp lý</Text>
+                  <Row gutter={[8, 8]} style={{ fontSize: 13, marginTop: 8 }}>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Người đại diện:</Col>
+                    <Col span={14}><Text strong>{detailData.representative ?? '–'}</Text></Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Chức danh đại diện:</Col>
+                    <Col span={14}>{detailData.representativeTitle ?? '–'}</Col>
+                    <Col span={10} style={{ color: '#8c8c8c' }}>Mã số thuế:</Col>
+                    <Col span={14}>{detailData.taxCode ?? '–'}</Col>
+                  </Row>
+                </div>
+
+                {detailData.note && (
+                  <>
+                    <Divider style={{ margin: '6px 0' }} />
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>Ghi chú quản lý:</Text>
+                      <Paragraph style={{ padding: '8px 12px', background: '#fffbe6', borderRadius: 4, fontSize: 13, borderLeft: '3px solid #ffe58f', margin: '4px 0 0 0' }}>
+                        {detailData.note}
+                      </Paragraph>
+                    </div>
+                  </>
+                )}
+              </div>
+            </Col>
+
+            <Col xs={24} md={13} style={{ paddingLeft: 20 }}>
+              <Card size="small"
+                title={<span style={{ fontSize: 13, fontWeight: 700 }}><PlusOutlined /> Ghi nhận hoạt động tư vấn mới</span>}
+                style={{ marginBottom: 16, backgroundColor: '#fafafa' }}
+                styles={{ body: { padding: '12px' } }}>
+                <Form form={activityForm} layout="vertical"
+                  onFinish={values => addActivityMutation.mutate({
+                    ...values,
+                    activityDate:      values.activityDate      ? values.activityDate.toISOString()      : null,
+                    nextFollowUpDate:  values.nextFollowUpDate  ? values.nextFollowUpDate.toISOString()  : null,
+                  })}
+                  initialValues={{ activityType: 'CALL', activityDate: dayjs() }}>
+                  <Row gutter={8}>
+                    <Col span={8}>
+                      <Form.Item name="activityType" style={{ marginBottom: 8 }}>
+                        <Select size="small" options={ACTIVITY_TYPES.map(t => ({ value: t.value, label: t.label }))} />
+                      </Form.Item>
+                    </Col>
+                    <Col span={16}>
+                      <Form.Item name="subject" rules={[{ required: true, message: 'Nhập tiêu đề' }]} style={{ marginBottom: 8 }}>
+                        <Input size="small" placeholder="Ví dụ: Gọi điện báo giá bản hợp đồng mới" />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                  <Form.Item name="content" style={{ marginBottom: 8 }}>
+                    <TextArea rows={2} size="small" placeholder="Nội dung tóm tắt chi tiết cuộc tư vấn..." />
+                  </Form.Item>
+                  <Row gutter={8}>
+                    <Col span={12}>
+                      <Form.Item label={<span style={{ fontSize: 11 }}>Kết quả đạt được</span>} name="outcome" style={{ marginBottom: 0 }}>
+                        <Input size="small" placeholder="Ví dụ: Đồng ý ký HĐ tuần sau" />
+                      </Form.Item>
+                    </Col>
+                    <Col span={12}>
+                      <Form.Item label={<span style={{ fontSize: 11 }}>Hẹn gọi lại lần sau</span>} name="nextFollowUpDate" style={{ marginBottom: 0 }}>
+                        <DatePicker size="small" style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Chọn ngày hẹn" />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+                    <Button size="small" type="primary" htmlType="submit" loading={addActivityMutation.isPending}>
+                      Lưu hoạt động
+                    </Button>
+                  </div>
+                </Form>
+              </Card>
+
+              <Text strong style={{ fontSize: 14 }}><HistoryOutlined /> Lịch sử hoạt động ({detailData.activities.length})</Text>
+              <div style={{ maxHeight: 350, overflowY: 'auto', paddingRight: 8, marginTop: 12 }}>
+                {detailData.activities.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa ghi nhận cuộc tư vấn nào cho khách hàng này." />
+                ) : (
+                  <Timeline mode="left" style={{ marginTop: 8 }}>
+                    {detailData.activities.map(act => {
+                      const typeIcon = ACTIVITY_TYPES.find(t => t.value === act.activityType)?.icon ?? <FileTextOutlined />
+                      return (
+                        <Timeline.Item key={act.id} dot={typeIcon}
+                          label={
+                            <div style={{ fontSize: 11, color: '#8c8c8c' }}>
+                              {dayjs(act.activityDate).format('DD/MM/YYYY')}
+                              <div style={{ fontSize: 10 }}>{dayjs(act.activityDate).format('HH:mm')}</div>
+                            </div>
+                          }>
+                          <div style={{ background: '#f9f9f9', padding: '8px 12px', borderRadius: 6, border: '1px solid #f0f0f0' }}>
+                            <Text strong style={{ fontSize: 13 }}>{act.subject}</Text>
+                            {act.content && (
+                              <Paragraph style={{ margin: '4px 0 0 0', fontSize: 12, color: '#595959' }}>
+                                {act.content}
+                              </Paragraph>
+                            )}
+                            {act.outcome && (
+                              <div style={{ marginTop: 4, fontSize: 11 }}>
+                                <Badge status="success" /> <Text type="secondary">Kết quả: </Text>
+                                <Text strong>{act.outcome}</Text>
+                              </div>
+                            )}
+                            {act.nextFollowUpDate && (
+                              <div style={{ marginTop: 4, fontSize: 11, color: '#fa8c16' }}>
+                                <FieldTimeOutlined /> <Text type="warning">Hẹn gọi lại: </Text>
+                                <Text strong>{dayjs(act.nextFollowUpDate).format('DD/MM/YYYY')}</Text>
+                              </div>
+                            )}
+                          </div>
+                        </Timeline.Item>
+                      )
+                    })}
+                  </Timeline>
+                )}
+              </div>
+            </Col>
+          </Row>
+        )}
+      </Modal>
+    </div>
   )
 }

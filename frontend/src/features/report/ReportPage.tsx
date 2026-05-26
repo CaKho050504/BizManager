@@ -14,10 +14,9 @@ import {
 } from '@ant-design/icons'
 import PageHeader from '../../components/common/PageHeader'
 import api from '../../lib/axios'
+import { fmtVnd } from '../../lib/format'
 
 const { Text } = Typography
-
-// ── Palette ───────────────────────────────────────────────────────────────────
 
 const COLORS = ['#1677ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2', '#fa8c16', '#eb2f96']
 
@@ -25,14 +24,6 @@ const STATUS_COLOR: Record<string, string> = {
   Active: 'green', Potential: 'blue', Inactive: 'orange', Lost: 'red',
   Draft: 'default', Review: 'blue', Published: 'green', Archived: 'gray',
   Paused: 'orange',
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function fmtVnd(v: number) {
-  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(1)} tỷ`
-  if (v >= 1_000_000)     return `${(v / 1_000_000).toFixed(0)} triệu`
-  return v.toLocaleString('vi')
 }
 
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => {

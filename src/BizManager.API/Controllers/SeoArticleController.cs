@@ -13,7 +13,7 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/seo/articles")]
 [Authorize]
-public class SeoArticleController(AppDbContext db, IAiService aiService) : ControllerBase
+public class SeoArticleController(AppDbContext db, IAiService aiService, IConfiguration config) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetList(
@@ -252,7 +252,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService) : Contr
             Slug = Slugify(title),
             Status = ArticleStatus.Draft,
             AiGenerated = true,
-            AiModel = "gpt-4o-mini",
+            AiModel = config["OpenRouter:Model"] ?? "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
             AiPrompt = dto.Instructions,
             KeywordId = keyword.Id,
             CategoryId = dto.CategoryId ?? keyword.CategoryId,
