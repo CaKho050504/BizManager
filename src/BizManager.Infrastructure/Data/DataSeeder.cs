@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using BizManager.Domain.Authorization;
 using BizManager.Domain.Entities;
 using BizManager.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -39,19 +40,22 @@ public static class DataSeeder
     // ── Roles & Permissions ─────────────────────────────────────────────────
     private static async Task SeedRolesAsync(AppDbContext db)
     {
-        if (await db.Roles.AnyAsync()) return;
+        var actions = PermissionCatalog.AllActionCodes;
 
-        var actions = new[]
+        if (await db.Roles.AnyAsync())
         {
-            "customer.view", "customer.create", "customer.edit", "customer.delete",
-            "contract.view", "contract.create", "contract.edit", "contract.delete",
-            "seo.keyword.view", "seo.keyword.create", "seo.keyword.edit", "seo.keyword.delete",
-            "seo.article.view", "seo.article.create", "seo.article.edit", "seo.article.delete",
-            "seo.article.generate",
-            "territory.view", "territory.manage",
-            "report.view", "report.export",
-            "user.manage", "role.manage",
-        };
+            await EnsureRolePermissionsAsync(db, "Admin", actions);
+            await EnsureRolePermissionsAsync(db, "Manager", actions.Where(a => !a.StartsWith("admin.") && !a.StartsWith("audit.")));
+            await EnsureRolePermissionsAsync(db, "Staff", [
+                "dashboard.view",
+                "customer.view", "customer.create", "customer.edit",
+                "contract.view", "contract.create",
+                "seo.keyword.view",
+                "seo.article.view",
+                "report.view",
+            ]);
+            return;
+        }
 
         db.Roles.AddRange(
             new Role
@@ -64,16 +68,50 @@ public static class DataSeeder
             {
                 Id = Guid.Parse("00000000-0000-0000-0000-000000000002"),
                 Name = "Manager", Description = "Quản lý", CreatedBy = "system",
-                Permissions = actions.Where(a => a != "user.manage" && a != "role.manage")
+                Permissions = actions.Where(a => !a.StartsWith("admin.") && !a.StartsWith("audit."))
                     .Select(a => new Permission { ActionCode = a, IsAllowed = true, CreatedBy = "system" }).ToList()
             },
             new Role
             {
                 Id = Guid.Parse("00000000-0000-0000-0000-000000000003"),
                 Name = "Staff", Description = "Nhân viên", CreatedBy = "system",
-                Permissions = new[] { "customer.view", "customer.create", "customer.edit", "contract.view", "contract.create", "seo.keyword.view", "seo.article.view", "report.view" }
+                Permissions = new[] { "dashboard.view", "customer.view", "customer.create", "customer.edit", "contract.view", "contract.create", "seo.keyword.view", "seo.article.view", "report.view" }
                     .Select(a => new Permission { ActionCode = a, IsAllowed = true, CreatedBy = "system" }).ToList()
             });
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task EnsureRolePermissionsAsync(AppDbContext db, string roleName, IEnumerable<string> actionCodes)
+    {
+        var role = await db.Roles.FirstOrDefaultAsync(r => r.Name == roleName);
+        if (role is null) return;
+
+        var desired = actionCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existing = await db.Permissions
+            .IgnoreQueryFilters()
+            .Where(p => p.RoleId == role.Id)
+            .ToListAsync();
+        var existingCodes = existing.Select(p => p.ActionCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var permission in existing.Where(p => desired.Contains(p.ActionCode)))
+        {
+            permission.IsAllowed = true;
+            permission.IsDeleted = false;
+            permission.ModifiedAt = DateTime.UtcNow;
+            permission.ModifiedBy = "system";
+        }
+
+        foreach (var actionCode in desired.Where(a => !existingCodes.Contains(a)))
+        {
+            db.Permissions.Add(new Permission
+            {
+                RoleId = role.Id,
+                ActionCode = actionCode,
+                IsAllowed = true,
+                CreatedBy = "system"
+            });
+        }
+
         await db.SaveChangesAsync();
     }
 

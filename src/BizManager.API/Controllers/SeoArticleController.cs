@@ -1,4 +1,5 @@
 using BizManager.Application.Common.Interfaces;
+using BizManager.API.Authorization;
 using BizManager.Domain.Entities;
 using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
@@ -13,6 +14,7 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/seo/articles")]
 [Authorize]
+[RequirePermission("seo.article.view")]
 public class SeoArticleController(AppDbContext db, IAiService aiService, IConfiguration config) : ControllerBase
 {
     [HttpGet]
@@ -146,6 +148,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
     }
 
     [HttpPost]
+    [RequirePermission("seo.article.create")]
     public async Task<IActionResult> Create([FromBody] ArticleUpsertDto dto)
     {
         var keyword = await db.SeoKeywords.FindAsync(dto.KeywordId);
@@ -177,6 +180,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
     }
 
     [HttpPut("{id:guid}")]
+    [RequirePermission("seo.article.edit")]
     public async Task<IActionResult> Update(Guid id, [FromBody] ArticleUpsertDto dto)
     {
         var article = await db.SeoArticles.FindAsync(id);
@@ -209,6 +213,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
     }
 
     [HttpPut("{id:guid}/status")]
+    [RequirePermission("seo.article.edit")]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] ArticleStatusDto dto)
     {
         var article = await db.SeoArticles.FindAsync(id);
@@ -227,6 +232,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
     }
 
     [HttpDelete("{id:guid}")]
+    [RequirePermission("seo.article.delete")]
     public async Task<IActionResult> Delete(Guid id)
     {
         var article = await db.SeoArticles.FindAsync(id);
@@ -239,6 +245,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
     }
 
     [HttpPost("generate")]
+    [RequirePermission("seo.article.generate")]
     public async Task<IActionResult> Generate([FromBody] GenerateArticleDto dto, CancellationToken ct)
     {
         var keyword = await db.SeoKeywords
@@ -276,6 +283,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
     }
 
     [HttpPost("upload")]
+    [RequirePermission("seo.article.create")]
     [RequestSizeLimit(50_000_000)]
     public async Task<IActionResult> UploadMedia(IFormFile file, CancellationToken ct)
     {

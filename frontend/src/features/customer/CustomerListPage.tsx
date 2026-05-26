@@ -297,7 +297,7 @@ export default function CustomerListPage() {
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1) }}
             allowClear
-            style={{ width: 260 }}
+            style={{ width: '100%', minWidth: 200, maxWidth: 260 }}
           />
           <Select
             style={{ width: 160 }} placeholder="Trạng thái" value={statusFilter}
@@ -356,7 +356,7 @@ export default function CustomerListPage() {
             key: 'list',
             label: <span><UnorderedListOutlined />Dạng danh sách</span>,
             children: (
-              <Card bordered={false} styles={{ body: { padding: 0 } }}>
+              <Card variant="borderless" styles={{ body: { padding: 0 } }}>
                 <Table
                   columns={columns}
                   dataSource={customerData?.items ?? []}
@@ -404,7 +404,7 @@ export default function CustomerListPage() {
                               <Text type="secondary" style={{ fontSize: 12 }}>Kéo thả khách hàng vào đây</Text>
                             </div>
                           ) : colCustomers.map(cust => (
-                            <Card key={cust.id} size="small" bordered={false} hoverable draggable
+                            <Card key={cust.id} size="small" variant="borderless" hoverable draggable
                               onDragStart={e => handleDragStart(e, cust.id)}
                               styles={{ body: { padding: 10 } }}
                               style={{ cursor: 'grab', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', borderRadius: 6 }}>
@@ -722,17 +722,21 @@ export default function CustomerListPage() {
                 {detailData.activities.length === 0 ? (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa ghi nhận cuộc tư vấn nào cho khách hàng này." />
                 ) : (
-                  <Timeline mode="left" style={{ marginTop: 8 }}>
-                    {detailData.activities.map(act => {
+                  <Timeline
+                    mode="left"
+                    style={{ marginTop: 8 }}
+                    items={detailData.activities.map(act => {
                       const typeIcon = ACTIVITY_TYPES.find(t => t.value === act.activityType)?.icon ?? <FileTextOutlined />
-                      return (
-                        <Timeline.Item key={act.id} dot={typeIcon}
-                          label={
-                            <div style={{ fontSize: 11, color: '#8c8c8c' }}>
-                              {dayjs(act.activityDate).format('DD/MM/YYYY')}
-                              <div style={{ fontSize: 10 }}>{dayjs(act.activityDate).format('HH:mm')}</div>
-                            </div>
-                          }>
+                      return {
+                        key: act.id,
+                        dot: typeIcon,
+                        label: (
+                          <div style={{ fontSize: 11, color: '#8c8c8c' }}>
+                            {dayjs(act.activityDate).format('DD/MM/YYYY')}
+                            <div style={{ fontSize: 10 }}>{dayjs(act.activityDate).format('HH:mm')}</div>
+                          </div>
+                        ),
+                        children: (
                           <div style={{ background: '#f9f9f9', padding: '8px 12px', borderRadius: 6, border: '1px solid #f0f0f0' }}>
                             <Text strong style={{ fontSize: 13 }}>{act.subject}</Text>
                             {act.content && (
@@ -753,10 +757,10 @@ export default function CustomerListPage() {
                               </div>
                             )}
                           </div>
-                        </Timeline.Item>
-                      )
+                        ),
+                      }
                     })}
-                  </Timeline>
+                  />
                 )}
               </div>
             </Col>

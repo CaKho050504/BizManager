@@ -1,4 +1,5 @@
 using BizManager.Application.Common.Interfaces;
+using BizManager.API.Authorization;
 using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -15,6 +16,7 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/reports")]
 [Authorize]
+[RequirePermission("report.view")]
 public class ReportController(AppDbContext db, IEmailService emailService) : ControllerBase
 {
     // ── Overview ─────────────────────────────────────────────────────────────
@@ -251,9 +253,85 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
         });
     }
 
+    // ── Lead Analytics ────────────────────────────────────────────────────────
+
+    [HttpGet("leads")]
+    public async Task<IActionResult> GetLeads(
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
+        [FromQuery] string? source,
+        [FromQuery] string? status,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var now = DateTime.UtcNow;
+        var fromDate = from.HasValue ? from.Value.ToUniversalTime() : new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var toDate   = to.HasValue   ? to.Value.ToUniversalTime()   : now;
+
+        var q = db.Customers.AsQueryable();
+        q = q.Where(c => c.CreatedAt >= fromDate && c.CreatedAt <= toDate);
+
+        if (!string.IsNullOrWhiteSpace(source))
+            q = q.Where(c => c.Source == source);
+
+        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<CustomerStatus>(status, out var statusEnum))
+            q = q.Where(c => c.Status == statusEnum);
+
+        var todayStart = new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Utc);
+        var todayCount = await db.Customers.CountAsync(c => c.CreatedAt >= todayStart);
+
+        var total       = await q.CountAsync();
+        var activeCount = await q.CountAsync(c => c.Status == CustomerStatus.Active);
+
+        var bySource = await q
+            .GroupBy(c => c.Source ?? "Khác")
+            .Select(g => new { source = g.Key, count = g.Count() })
+            .OrderByDescending(x => x.count)
+            .ToListAsync();
+
+        var byStatus = await q
+            .GroupBy(c => c.Status)
+            .Select(g => new { status = g.Key.ToString(), count = g.Count() })
+            .ToListAsync();
+
+        var byDay = await q
+            .GroupBy(c => new { c.CreatedAt.Year, c.CreatedAt.Month, c.CreatedAt.Day })
+            .Select(g => new { year = g.Key.Year, month = g.Key.Month, day = g.Key.Day, count = g.Count() })
+            .OrderBy(x => x.year).ThenBy(x => x.month).ThenBy(x => x.day)
+            .ToListAsync();
+
+        var items = await q
+            .OrderByDescending(c => c.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(c => new
+            {
+                c.Id, c.Code, c.Name, c.Phone, c.Email,
+                c.Source, c.Industry,
+                status = c.Status.ToString(),
+                c.CreatedAt,
+            })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            total,
+            today      = todayCount,
+            conversionRate = total > 0 ? Math.Round((double)activeCount / total * 100, 1) : 0.0,
+            topSource  = bySource.FirstOrDefault()?.source,
+            bySource,
+            byStatus,
+            byDay      = byDay.Select(d => new { date = $"{d.day:D2}/{d.month:D2}", count = d.count }),
+            items,
+            page,
+            pageSize,
+        });
+    }
+
     // ── Send report via email ─────────────────────────────────────────────────
 
     [HttpPost("send-email")]
+    [RequirePermission("report.send")]
     public async Task<IActionResult> SendReportEmail([FromBody] SendReportEmailDto dto)
     {
         var emails = NormalizeEmails(dto);
@@ -325,6 +403,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     }
 
     [HttpPost("email-schedule")]
+    [RequirePermission("report.send")]
     public async Task<IActionResult> SaveEmailSchedule([FromBody] ReportEmailScheduleDto dto)
     {
         var emails = NormalizeEmails(new SendReportEmailDto { Emails = dto.Emails });

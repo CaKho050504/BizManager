@@ -11,6 +11,7 @@ import TerritoryPage from '../features/territory/TerritoryPage'
 import ReportPage from '../features/report/ReportPage'
 import ProfilePage from '../features/profile/ProfilePage'
 import ContractPage from '../features/contract/ContractPage'
+import AdminPermissionPage from '../features/admin/AdminPermissionPage'
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -32,6 +33,7 @@ export const router = createBrowserRouter([
       { path: 'seo/articles', element: <SeoArticlePage /> },
       { path: 'territories', element: <TerritoryPage /> },
       { path: 'reports', element: <ReportPage /> },
+      { path: 'admin/permissions', element: <AdminPermissionPage /> },
       { path: 'profile', element: <ProfilePage /> },
     ],
   },

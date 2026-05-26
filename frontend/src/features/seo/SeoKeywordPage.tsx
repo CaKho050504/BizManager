@@ -300,7 +300,7 @@ export default function SeoKeywordPage() {
                 allowClear
                 prefix={<SearchOutlined />}
                 placeholder="Tìm từ khóa..."
-                style={{ width: 280 }}
+                style={{ width: '100%', minWidth: 200, maxWidth: 280 }}
                 onPressEnter={() => filterForm.submit()}
                 onChange={e => { if (!e.target.value) filterForm.submit() }}
               />
@@ -341,8 +341,8 @@ export default function SeoKeywordPage() {
               style={{ marginTop: 0, background: '#fafafa' }}
               styles={{ body: { padding: '12px 16px' } }}
             >
-              <Row gutter={[12, 0]} align="bottom">
-                <Col span={6}>
+              <Row gutter={[12, 12]} align="bottom">
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item name="categoryId" label="Nhóm" style={{ marginBottom: 0 }}>
                     <Select
                       allowClear
@@ -354,7 +354,7 @@ export default function SeoKeywordPage() {
                     />
                   </Form.Item>
                 </Col>
-                <Col span={6}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="Search Volume" style={{ marginBottom: 0 }}>
                     <Space.Compact style={{ width: '100%' }}>
                       <Form.Item name="minVolume" noStyle>
@@ -366,7 +366,7 @@ export default function SeoKeywordPage() {
                     </Space.Compact>
                   </Form.Item>
                 </Col>
-                <Col span={6}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="Độ khó (0–100)" style={{ marginBottom: 0 }}>
                     <Space.Compact style={{ width: '100%' }}>
                       <Form.Item name="minDifficulty" noStyle>
@@ -378,7 +378,7 @@ export default function SeoKeywordPage() {
                     </Space.Compact>
                   </Form.Item>
                 </Col>
-                <Col span={6}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="Thứ hạng (Top)" style={{ marginBottom: 0 }}>
                     <Space.Compact style={{ width: '100%' }}>
                       <Form.Item name="minRanking" noStyle>
@@ -432,7 +432,7 @@ export default function SeoKeywordPage() {
           </Form.Item>
 
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="categoryId" label="Nhóm">
                 <CategorySelectField
                   categories={categories}
@@ -443,12 +443,12 @@ export default function SeoKeywordPage() {
                 />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={12} sm={6}>
               <Form.Item name="status" label="Trạng thái">
                 <Select options={STATUS_OPTIONS} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={12} sm={6}>
               <Form.Item name="language" label="Ngôn ngữ">
                 <Input placeholder="vi" />
               </Form.Item>
@@ -456,22 +456,22 @@ export default function SeoKeywordPage() {
           </Row>
 
           <Row gutter={12}>
-            <Col span={6}>
+            <Col xs={12} sm={6}>
               <Form.Item name="searchVolume" label="Volume">
                 <InputNumber min={0} style={{ width: '100%' }} placeholder="vd: 5000" />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={12} sm={6}>
               <Form.Item name="difficulty" label="Độ khó (0–100)">
                 <InputNumber min={0} max={100} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={12} sm={6}>
               <Form.Item name="currentRanking" label="Thứ hạng">
                 <InputNumber min={1} style={{ width: '100%' }} placeholder="vd: 7" />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={12} sm={6}>
               <Form.Item name="priority" label="Ưu tiên">
                 <InputNumber min={0} max={10} style={{ width: '100%' }} />
               </Form.Item>

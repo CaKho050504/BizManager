@@ -1,6 +1,7 @@
 using BizManager.Domain.Entities;
 using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
+using BizManager.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/customers")]
 [Authorize]
+[RequirePermission("customer.view")]
 public class CustomerController(AppDbContext db) : ControllerBase
 {
     // ── GET: Lấy danh sách khách hàng có phân trang & bộ lọc ──────────────────────
@@ -159,6 +161,7 @@ public class CustomerController(AppDbContext db) : ControllerBase
 
     // ── POST: Tạo mới khách hàng ─────────────────────────────────────────────────
     [HttpPost]
+    [RequirePermission("customer.create")]
     public async Task<IActionResult> Create([FromBody] CustomerUpsertDto dto)
     {
         var username = User.Identity?.Name ?? "system";
@@ -209,6 +212,7 @@ public class CustomerController(AppDbContext db) : ControllerBase
 
     // ── PUT: Cập nhật thông tin khách hàng ───────────────────────────────────────
     [HttpPut("{id:guid}")]
+    [RequirePermission("customer.edit")]
     public async Task<IActionResult> Update(Guid id, [FromBody] CustomerUpsertDto dto)
     {
         var customer = await db.Customers.FindAsync(id);
@@ -247,6 +251,7 @@ public class CustomerController(AppDbContext db) : ControllerBase
 
     // ── PATCH: Cập nhật nhanh trạng thái (Kanban drag and drop) ─────────────────
     [HttpPatch("{id:guid}/status")]
+    [RequirePermission("customer.edit")]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] CustomerStatusUpdateDto dto)
     {
         var customer = await db.Customers.FindAsync(id);
@@ -268,6 +273,7 @@ public class CustomerController(AppDbContext db) : ControllerBase
 
     // ── DELETE: Xóa khách hàng ───────────────────────────────────────────────────
     [HttpDelete("{id:guid}")]
+    [RequirePermission("customer.delete")]
     public async Task<IActionResult> Delete(Guid id)
     {
         var customer = await db.Customers.FindAsync(id);
@@ -281,6 +287,7 @@ public class CustomerController(AppDbContext db) : ControllerBase
 
     // ── POST: Thêm mới lịch sử hoạt động tương tác khách hàng ────────────────────
     [HttpPost("{id:guid}/activities")]
+    [RequirePermission("customer.edit")]
     public async Task<IActionResult> AddActivity(Guid id, [FromBody] CustomerActivityCreateDto dto)
     {
         var customerExists = await db.Customers.AnyAsync(c => c.Id == id);

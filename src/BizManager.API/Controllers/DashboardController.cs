@@ -1,3 +1,4 @@
+using BizManager.API.Authorization;
 using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -9,6 +10,7 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
+[RequirePermission("dashboard.view")]
 public class DashboardController(AppDbContext db) : ControllerBase
 {
     [HttpGet("stats")]

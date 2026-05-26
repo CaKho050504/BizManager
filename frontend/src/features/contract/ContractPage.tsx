@@ -444,6 +444,7 @@ export default function ContractPage() {
           loading={isLoading || deleteMutation.isPending}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true }}
           onChange={handleTableChange}
+          scroll={{ x: 1100 }}
         />
       </Card>
 
@@ -466,13 +467,13 @@ export default function ContractPage() {
           style={{ marginTop: 8 }}
         >
           <Row gutter={16}>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Form.Item label="Mã hợp đồng" name="code"
                 rules={[{ required: true, message: 'Nhập mã hợp đồng' }]}>
                 <Input placeholder="VD: HD006" />
               </Form.Item>
             </Col>
-            <Col span={16}>
+            <Col xs={24} sm={16}>
               <Form.Item label="Tên hợp đồng" name="name">
                 <Input placeholder="Tên mô tả hợp đồng" />
               </Form.Item>
@@ -480,7 +481,7 @@ export default function ContractPage() {
           </Row>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Khách hàng" name="customerId"
                 rules={[{ required: true, message: 'Chọn khách hàng' }]}>
                 <Select
@@ -491,7 +492,7 @@ export default function ContractPage() {
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Loại hợp đồng" name="contractTypeId"
                 rules={[{ required: true, message: 'Chọn loại hợp đồng' }]}>
                 <Select
@@ -503,13 +504,13 @@ export default function ContractPage() {
           </Row>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Ngày bắt đầu" name="startDate"
                 rules={[{ required: true, message: 'Chọn ngày bắt đầu' }]}>
                 <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Ngày kết thúc" name="endDate"
                 rules={[{ required: true, message: 'Chọn ngày kết thúc' }]}>
                 <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
@@ -518,7 +519,7 @@ export default function ContractPage() {
           </Row>
 
           <Row gutter={16}>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Form.Item label="Giá trị HĐ (VND)" name="value"
                 rules={[{ required: true, message: 'Nhập giá trị' }]}>
                 <InputNumber
@@ -529,12 +530,12 @@ export default function ContractPage() {
                 />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Form.Item label="Thuế VAT (%)" name="taxRate">
                 <InputNumber min={0} max={100} style={{ width: '100%' }} placeholder="10" />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Form.Item label="Trạng thái" name="status">
                 <Select options={STATUS_OPTIONS} />
               </Form.Item>
@@ -542,12 +543,12 @@ export default function ContractPage() {
           </Row>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Người ký" name="signedBy">
                 <Input placeholder="Họ tên người ký" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Ngày ký" name="signedDate">
                 <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
               </Form.Item>
@@ -575,7 +576,7 @@ export default function ContractPage() {
             )}
           </Space>
         }
-        width={560}
+        width={typeof window !== 'undefined' && window.innerWidth < 768 ? '100%' : 560}
         extra={
           <Button icon={<EditOutlined />} onClick={() => { setViewing(null); openEdit(viewing!) }}>
             Chỉnh sửa

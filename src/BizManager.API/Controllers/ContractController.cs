@@ -1,6 +1,7 @@
 using BizManager.Domain.Entities;
 using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
+using BizManager.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/contracts")]
 [Authorize]
+[RequirePermission("contract.view")]
 public class ContractController(AppDbContext db) : ControllerBase
 {
     [HttpGet]
@@ -138,6 +140,7 @@ public class ContractController(AppDbContext db) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission("contract.create")]
     public async Task<IActionResult> Create([FromBody] ContractUpsertDto dto)
     {
         if (!Enum.TryParse<ContractStatus>(dto.Status, out var statusEnum))
@@ -169,6 +172,7 @@ public class ContractController(AppDbContext db) : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [RequirePermission("contract.edit")]
     public async Task<IActionResult> Update(Guid id, [FromBody] ContractUpsertDto dto)
     {
         var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
@@ -200,6 +204,7 @@ public class ContractController(AppDbContext db) : ControllerBase
     }
 
     [HttpPatch("{id:guid}/status")]
+    [RequirePermission("contract.edit")]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] ContractStatusDto dto)
     {
         var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
@@ -217,6 +222,7 @@ public class ContractController(AppDbContext db) : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [RequirePermission("contract.delete")]
     public async Task<IActionResult> Delete(Guid id)
     {
         var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
@@ -238,6 +244,7 @@ public class ContractController(AppDbContext db) : ControllerBase
     }
 
     [HttpPost("{id:guid}/signature")]
+    [RequirePermission("contract.edit")]
     public async Task<IActionResult> SaveSignature(Guid id, [FromBody] SaveSignatureDto dto)
     {
         var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
@@ -277,6 +284,7 @@ public class ContractController(AppDbContext db) : ControllerBase
     }
 
     [HttpDelete("{id:guid}/signature")]
+    [RequirePermission("contract.edit")]
     public async Task<IActionResult> ClearSignature(Guid id)
     {
         var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);

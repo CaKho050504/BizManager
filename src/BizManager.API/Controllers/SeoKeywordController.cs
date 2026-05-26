@@ -1,6 +1,7 @@
 using BizManager.Domain.Entities;
 using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
+using BizManager.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/seo/keywords")]
 [Authorize]
+[RequirePermission("seo.keyword.view")]
 public class SeoKeywordController(AppDbContext db) : ControllerBase
 {
     [HttpGet]
@@ -105,6 +107,7 @@ public class SeoKeywordController(AppDbContext db) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission("seo.keyword.create")]
     public async Task<IActionResult> Create([FromBody] KeywordUpsertDto dto)
     {
         var username = User.Identity?.Name ?? "system";
@@ -130,6 +133,7 @@ public class SeoKeywordController(AppDbContext db) : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [RequirePermission("seo.keyword.edit")]
     public async Task<IActionResult> Update(Guid id, [FromBody] KeywordUpsertDto dto)
     {
         var keyword = await db.SeoKeywords.FindAsync(id);
@@ -154,6 +158,7 @@ public class SeoKeywordController(AppDbContext db) : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [RequirePermission("seo.keyword.delete")]
     public async Task<IActionResult> Delete(Guid id)
     {
         var keyword = await db.SeoKeywords.FindAsync(id);
@@ -175,6 +180,7 @@ public class SeoKeywordController(AppDbContext db) : ControllerBase
     }
 
     [HttpPost("categories")]
+    [RequirePermission("seo.keyword.create")]
     public async Task<IActionResult> CreateCategory([FromBody] CategoryCreateDto dto)
     {
         var name = dto.Name.Trim();

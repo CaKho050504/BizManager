@@ -9,7 +9,7 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import {
   AppstoreOutlined, ClearOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined,
   EyeOutlined, FileTextOutlined, FilterOutlined, PlusCircleOutlined, PlusOutlined,
-  ReloadOutlined, RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined,
+  RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -431,7 +431,7 @@ export default function SeoArticlePage() {
             placeholder="Tìm bài viết..."
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1) }}
-            style={{ width: 280 }}
+            style={{ width: '100%', minWidth: 200, maxWidth: 280 }}
           />
           <Select
             allowClear
@@ -462,8 +462,8 @@ export default function SeoArticlePage() {
 
         {showAdvanced && (
           <Card size="small" style={{ marginTop: 0, background: '#fafafa' }} styles={{ body: { padding: '12px 16px' } }}>
-            <Row gutter={[12, 0]} align="bottom">
-              <Col span={6}>
+            <Row gutter={[12, 12]} align="bottom">
+              <Col xs={24} sm={12} lg={6}>
                 <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Từ khóa</div>
                 <Select
                   allowClear showSearch optionFilterProp="label"
@@ -474,7 +474,7 @@ export default function SeoArticlePage() {
                   style={{ width: '100%' }}
                 />
               </Col>
-              <Col span={5}>
+              <Col xs={24} sm={12} lg={5}>
                 <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Nhóm</div>
                 <Select
                   allowClear showSearch optionFilterProp="label"
@@ -485,7 +485,7 @@ export default function SeoArticlePage() {
                   style={{ width: '100%' }}
                 />
               </Col>
-              <Col span={4}>
+              <Col xs={24} sm={12} lg={4}>
                 <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Nguồn</div>
                 <Select
                   allowClear
@@ -496,7 +496,7 @@ export default function SeoArticlePage() {
                   style={{ width: '100%' }}
                 />
               </Col>
-              <Col span={5}>
+              <Col xs={24} sm={12} lg={5}>
                 <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Ngày tạo</div>
                 <Space.Compact style={{ width: '100%' }}>
                   <DatePicker
@@ -515,7 +515,7 @@ export default function SeoArticlePage() {
                   />
                 </Space.Compact>
               </Col>
-              <Col span={4}>
+              <Col xs={24} sm={12} lg={4}>
                 <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Số từ</div>
                 <Space.Compact style={{ width: '100%' }}>
                   <InputNumber

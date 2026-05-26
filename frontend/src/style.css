@@ -81,6 +81,47 @@ body {
   background-color: rgba(255, 255, 255, 0.1);
 }
 
+/* ── Responsive helpers ─────────────────────────────────────────────────── */
+
+/* Tablet: compact nav items (icon only) */
+@media (min-width: 768px) and (max-width: 991px) {
+  .app-shell-header .app-shell-menu.ant-menu-horizontal > .ant-menu-item,
+  .app-shell-header .app-shell-menu.ant-menu-horizontal > .ant-menu-submenu {
+    padding-inline: 14px;
+  }
+}
+
+/* Mobile: ensure antd Drawers have proper z-index above header */
+@media (max-width: 767px) {
+  .ant-drawer-mask,
+  .ant-drawer-content-wrapper {
+    z-index: 300 !important;
+  }
+
+  /* Shrink antd modal to fit narrow screens */
+  .ant-modal {
+    max-width: calc(100vw - 24px) !important;
+    margin: 12px auto !important;
+  }
+
+  /* Make antd Drawer fill viewport on mobile */
+  .ant-drawer-content-wrapper {
+    max-width: 100vw !important;
+  }
+
+  /* Reduce stat card padding */
+  .ant-statistic-title {
+    font-size: 12px;
+  }
+
+  /* Filter Space: stack vertically */
+  .filter-bar .ant-space-item > .ant-input-affix-wrapper,
+  .filter-bar .ant-space-item > .ant-select,
+  .filter-bar .ant-space-item > .ant-picker {
+    width: 100% !important;
+  }
+}
+
 .login-page .ant-input,
 .login-page .ant-input-affix-wrapper input {
   background-color: transparent;
