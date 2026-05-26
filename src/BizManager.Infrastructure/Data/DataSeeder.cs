@@ -23,6 +23,7 @@ public static class DataSeeder
         await SeedContractsAsync(db);
         await SeedSeoArticlesAsync(db);
         await SeedCustomerActivitiesAsync(db);
+        await SeedNotificationsAsync(db);
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────
@@ -854,6 +855,50 @@ public static class DataSeeder
         }
 
         db.CustomerActivities.AddRange(activities);
+        await db.SaveChangesAsync();
+    }
+
+    // ── Notifications ────────────────────────────────────────────────────────
+    private static async Task SeedNotificationsAsync(AppDbContext db)
+    {
+        if (await db.Notifications.AnyAsync()) return;
+
+        var admin = await db.Users.FirstOrDefaultAsync(u => u.Username == "admin");
+        if (admin == null) return;
+
+        db.Notifications.AddRange(
+            new Notification
+            {
+                UserId = admin.Id,
+                Title = "Có bài viết SEO mới cần duyệt",
+                Content = "Một bài viết đang ở trạng thái Review. Mở danh sách bài viết để kiểm tra nội dung.",
+                Type = "Info",
+                LinkUrl = "/seo/articles",
+                CreatedBy = "system",
+                CreatedAt = DateTime.UtcNow.AddMinutes(-20),
+            },
+            new Notification
+            {
+                UserId = admin.Id,
+                Title = "Từ khóa có thứ hạng thay đổi",
+                Content = "Một số từ khóa SEO vừa cập nhật thứ hạng mới trong dashboard.",
+                Type = "Success",
+                LinkUrl = "/seo/keywords",
+                CreatedBy = "system",
+                CreatedAt = DateTime.UtcNow.AddHours(-2),
+            },
+            new Notification
+            {
+                UserId = admin.Id,
+                Title = "Nhắc kiểm tra khách hàng mới",
+                Content = "Có khách hàng mới được thêm vào hệ thống trong hôm nay.",
+                Type = "Warning",
+                LinkUrl = "/customers",
+                CreatedBy = "system",
+                CreatedAt = DateTime.UtcNow.AddHours(-6),
+            }
+        );
+
         await db.SaveChangesAsync();
     }
 }

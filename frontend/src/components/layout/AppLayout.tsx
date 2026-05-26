@@ -2,15 +2,34 @@ import { useState } from 'react'
 import {
   Layout, Menu, Avatar, Dropdown, Badge, Modal,
   Form, Input, Typography, Space, Divider, theme,
+  Popover, Button, List, Empty, Tag,
 } from 'antd'
 import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,
-  LogoutOutlined, UserOutlined, BellOutlined,
+  LogoutOutlined, UserOutlined, BellOutlined, DeleteOutlined,
   EnvironmentOutlined, PhoneOutlined, MailOutlined, SafetyOutlined,
   FileTextOutlined, SearchOutlined,
 } from '@ant-design/icons'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import api from '../../lib/axios'
+
+interface NotificationItem {
+  id: string
+  title: string
+  content: string
+  type: string
+  isRead: boolean
+  linkUrl?: string
+  createdAt: string
+}
+
+interface NotificationResponse {
+  total: number
+  unread: number
+  items: NotificationItem[]
+}
 
 const { Sider, Header, Content } = Layout
 const { Text, Title } = Typography
@@ -60,7 +79,9 @@ export default function AppLayout() {
   const { pathname } = useLocation()
   const { user, clearAuth } = useAuthStore()
   const { token } = theme.useToken()
+  const queryClient = useQueryClient()
   const [profileOpen, setProfileOpen] = useState(false)
+  const [notificationOpen, setNotificationOpen] = useState(false)
 
   const activeModule  = getActiveModule(pathname)
   const subMenu       = SUB_MENUS[activeModule] ?? []
@@ -69,6 +90,39 @@ export default function AppLayout() {
   const HEADER_H      = 56
 
   const handleLogout = () => { clearAuth(); navigate('/login') }
+
+  const { data: notifications } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => api.get('/notifications', { params: { pageSize: 8 } })
+      .then(r => r.data as NotificationResponse),
+    refetchInterval: 30_000,
+  })
+
+  const refreshNotifications = () =>
+    queryClient.invalidateQueries({ queryKey: ['notifications'] })
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => api.put(`/notifications/${id}/read`),
+    onSuccess: refreshNotifications,
+  })
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => api.put('/notifications/read-all'),
+    onSuccess: refreshNotifications,
+  })
+
+  const deleteNotificationMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/notifications/${id}`),
+    onSuccess: refreshNotifications,
+  })
+
+  const handleNotificationClick = (item: NotificationItem) => {
+    if (!item.isRead) markReadMutation.mutate(item.id)
+    if (item.linkUrl) {
+      setNotificationOpen(false)
+      navigate(item.linkUrl)
+    }
+  }
 
   const avatarLabel = user?.fullName
     ?.split(' ')
@@ -83,6 +137,83 @@ export default function AppLayout() {
     if (mod?.defaultPath) navigate(mod.defaultPath)
     else navigate(key)
   }
+
+  const notificationContent = (
+    <div style={{ width: 360 }}>
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 8,
+      }}>
+        <Text strong>Thông báo</Text>
+        <Space size={8}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {notifications?.unread ?? 0} chưa đọc
+          </Text>
+          <Button
+            size="small"
+            type="link"
+            disabled={!notifications?.unread}
+            onClick={() => markAllReadMutation.mutate()}
+          >
+            Đọc tất cả
+          </Button>
+        </Space>
+      </div>
+
+      {notifications?.items?.length ? (
+        <List
+          dataSource={notifications.items}
+          renderItem={item => (
+            <List.Item
+              style={{
+                padding: '10px 0',
+                cursor: 'pointer',
+                opacity: item.isRead ? 0.72 : 1,
+              }}
+              actions={[
+                <Button
+                  key="delete"
+                  type="text"
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={event => {
+                    event.stopPropagation()
+                    deleteNotificationMutation.mutate(item.id)
+                  }}
+                />,
+              ]}
+              onClick={() => handleNotificationClick(item)}
+            >
+              <List.Item.Meta
+                title={
+                  <Space size={6}>
+                    {!item.isRead && <Badge status="processing" />}
+                    <span>{item.title}</span>
+                    <Tag color={item.type === 'Warning' ? 'orange' : item.type === 'Success' ? 'green' : 'blue'}>
+                      {item.type}
+                    </Tag>
+                  </Space>
+                }
+                description={
+                  <Space direction="vertical" size={2}>
+                    <Text type="secondary" style={{ fontSize: 12 }}>{item.content}</Text>
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(item.createdAt))}
+                    </Text>
+                  </Space>
+                }
+              />
+            </List.Item>
+          )}
+        />
+      ) : (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có thông báo" />
+      )}
+    </div>
+  )
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -146,19 +277,27 @@ export default function AppLayout() {
 
         {/* Right: bell + avatar */}
         <Space size={12} style={{ flexShrink: 0, marginLeft: 16 }}>
-          <Badge count={3} size="small">
-            <div style={{
-              width: 36, height: 36, borderRadius: '50%',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              cursor: 'pointer', fontSize: 18, color: 'rgba(255,255,255,0.65)',
-              transition: 'color 0.2s',
-            }}
-              onMouseEnter={e => (e.currentTarget.style.color = '#fff')}
-              onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.65)')}
-            >
-              <BellOutlined />
-            </div>
-          </Badge>
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            open={notificationOpen}
+            onOpenChange={setNotificationOpen}
+            content={notificationContent}
+          >
+            <Badge count={notifications?.unread ?? 0} size="small">
+              <div style={{
+                width: 36, height: 36, borderRadius: '50%',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'pointer', fontSize: 18, color: 'rgba(255,255,255,0.65)',
+                transition: 'color 0.2s',
+              }}
+                onMouseEnter={e => (e.currentTarget.style.color = '#fff')}
+                onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.65)')}
+              >
+                <BellOutlined />
+              </div>
+            </Badge>
+          </Popover>
 
           <Dropdown
             placement="bottomRight"
