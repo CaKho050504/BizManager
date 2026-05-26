@@ -1,4 +1,5 @@
 import { Card, Col, Row, Statistic, Table, Tag, Typography, Progress, Skeleton, Empty, Button } from 'antd'
+import PageHeader from '../../components/common/PageHeader'
 import {
   ArrowUpOutlined, ArrowDownOutlined,
   FileTextOutlined, GlobalOutlined, TrophyOutlined, TeamOutlined, EyeOutlined,
@@ -12,7 +13,7 @@ import { useNavigate } from 'react-router-dom'
 import type { ColumnsType } from 'antd/es/table'
 import api from '../../lib/axios'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -159,10 +160,8 @@ export default function DashboardPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div>
-        <Title level={4} style={{ margin: 0 }}>Tổng quan</Title>
-        <Text type="secondary">Dữ liệu thực từ hệ thống</Text>
-      </div>
+      <PageHeader title="Tổng quan" />
+
 
       {/* ── Keyword tier cards ── */}
       <Row gutter={[16, 16]}>

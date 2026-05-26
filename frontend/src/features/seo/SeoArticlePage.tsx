@@ -1,22 +1,736 @@
-import { Table, Tag, Button, Space } from 'antd'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import {
+  App, Button, Card, Descriptions, Divider, Drawer, Form, Image, Input,
+  InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography, Upload,
+} from 'antd'
+import PageHeader from '../../components/common/PageHeader'
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
+import {
+  ClearOutlined, DeleteOutlined, EditOutlined, EyeOutlined,
+  PlusCircleOutlined, PlusOutlined, RobotOutlined, SearchOutlined, UploadOutlined,
+} from '@ant-design/icons'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
 
+type ArticleStatus = 'Draft' | 'Review' | 'Published' | 'Archived'
+const { Paragraph, Text, Title } = Typography
+
+interface SeoCategory {
+  id: string
+  name: string
+}
+
+interface SeoKeyword {
+  id: string
+  keyword: string
+}
+
+interface SeoArticle {
+  id: string
+  title: string
+  content?: string
+  metaDescription?: string
+  metaKeywords?: string
+  slug?: string
+  featuredImageUrl?: string
+  wordCount: number
+  readTimeMinutes?: number
+  status: ArticleStatus
+  aiGenerated: boolean
+  aiModel?: string
+  aiPrompt?: string
+  viewCount?: number
+  publishedAt?: string
+  reviewNote?: string
+  keywordId?: string
+  categoryId?: string
+  keyword: SeoKeyword
+  category?: SeoCategory | null
+  createdAt: string
+  createdBy?: string
+  modifiedAt?: string
+  modifiedBy?: string
+}
+
+interface ArticleFormValues {
+  title: string
+  content: string
+  metaDescription?: string
+  metaKeywords?: string
+  slug?: string
+  featuredImageUrl?: string
+  status?: ArticleStatus
+  reviewNote?: string
+  keywordId: string
+  categoryId?: string
+}
+
+interface GenerateFormValues {
+  keywordId: string
+  categoryId?: string
+  title?: string
+  instructions?: string
+}
+
+const statusOptions = [
+  { value: 'Draft', label: 'Nháp' },
+  { value: 'Review', label: 'Chờ duyệt' },
+  { value: 'Published', label: 'Đã xuất bản' },
+  { value: 'Archived', label: 'Lưu trữ' },
+]
+
+const statusColor: Record<ArticleStatus, string> = {
+  Draft: 'default',
+  Review: 'blue',
+  Published: 'green',
+  Archived: 'gray',
+}
+
+function formatDate(value?: string) {
+  if (!value) return '-'
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value))
+}
+
+function resolveMediaUrl(value?: string) {
+  if (!value) return ''
+  if (/^(https?:)?\/\//i.test(value) || value.startsWith('data:') || value.startsWith('blob:')) {
+    return value
+  }
+  return value.startsWith('/') ? value : `/${value}`
+}
+
+function isVideoUrl(value?: string) {
+  return /\.(mp4|webm|mov)(\?.*)?$/i.test(value ?? '')
+}
+
 export default function SeoArticlePage() {
-  const { data, isLoading } = useQuery({
-    queryKey: ['seo-articles'],
-    queryFn: () => api.get('/seo/articles').then(r => r.data),
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const [form] = Form.useForm<ArticleFormValues>()
+  const [generateForm] = Form.useForm<GenerateFormValues>()
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState<ArticleStatus | undefined>()
+  const [filterKeywordId, setFilterKeywordId] = useState<string | undefined>()
+  const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>()
+  const [filterAiGenerated, setFilterAiGenerated] = useState<boolean | undefined>()
+  const [createdFrom, setCreatedFrom] = useState<string | undefined>()
+  const [createdTo, setCreatedTo] = useState<string | undefined>()
+  const [minWords, setMinWords] = useState<number | undefined>()
+  const [maxWords, setMaxWords] = useState<number | undefined>()
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [editing, setEditing] = useState<SeoArticle | null>(null)
+  const [viewing, setViewing] = useState<SeoArticle | null>(null)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [generateOpen, setGenerateOpen] = useState(false)
+  const [newKeywordName, setNewKeywordName] = useState('')
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const [uploadingMedia, setUploadingMedia] = useState(false)
+
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['seo-articles', {
+      search, status, filterKeywordId, filterCategoryId, filterAiGenerated,
+      createdFrom, createdTo, minWords, maxWords, page, pageSize,
+    }],
+    queryFn: () => api.get('/seo/articles', {
+      params: {
+        search: search || undefined,
+        status,
+        keywordId: filterKeywordId,
+        categoryId: filterCategoryId,
+        aiGenerated: filterAiGenerated,
+        createdFrom,
+        createdTo,
+        minWords,
+        maxWords,
+        page,
+        pageSize,
+      },
+    }).then(r => r.data as { total: number; items: SeoArticle[] }),
   })
 
-  const statusColor: Record<string, string> = { Draft: 'default', Review: 'blue', Published: 'green', Archived: 'gray' }
+  const { data: detail, isFetching: detailLoading } = useQuery({
+    queryKey: ['seo-article-detail', viewing?.id],
+    enabled: !!viewing?.id,
+    queryFn: () => api.get(`/seo/articles/${viewing!.id}`).then(r => r.data as SeoArticle),
+  })
 
-  const columns = [
-    { title: 'Tiêu đề', dataIndex: 'title' },
-    { title: 'Từ khóa', dataIndex: ['keyword', 'keyword'] },
-    { title: 'AI', dataIndex: 'aiGenerated', render: (v: boolean) => v ? <Tag color="purple">AI</Tag> : null },
-    { title: 'Trạng thái', dataIndex: 'status', render: (v: string) => <Tag color={statusColor[v]}>{v}</Tag> },
-    { title: '', key: 'action', render: () => <Space><Button size="small">Xem</Button><Button size="small">Sửa</Button></Space> },
+  const { data: categories = [] } = useQuery({
+    queryKey: ['seo-categories'],
+    queryFn: () => api.get('/seo/keywords/categories').then(r => r.data as SeoCategory[]),
+  })
+
+  const { data: keywordsData } = useQuery({
+    queryKey: ['seo-keywords-options'],
+    queryFn: () => api.get('/seo/keywords', { params: { pageSize: 100 } })
+      .then(r => r.data as { items: SeoKeyword[] }),
+  })
+
+  const categoryOptions = useMemo(
+    () => categories.map(c => ({ value: c.id, label: c.name })),
+    [categories],
+  )
+
+  const keywordOptions = useMemo(
+    () => (keywordsData?.items ?? []).map(k => ({ value: k.id, label: k.keyword })),
+    [keywordsData],
+  )
+
+  const createCategoryQuick = async () => {
+    const name = newCategoryName.trim()
+    if (!name) return
+
+    const { data: category } = await api.post<SeoCategory>('/seo/keywords/categories', { name })
+    form.setFieldValue('categoryId', category.id)
+    setNewCategoryName('')
+    message.success('Đã thêm nhóm mới')
+    await queryClient.invalidateQueries({ queryKey: ['seo-categories'] })
+  }
+
+  const createKeywordQuick = async () => {
+    const keyword = newKeywordName.trim()
+    if (!keyword) return
+
+    const { data } = await api.post<{ id: string }>('/seo/keywords', {
+      keyword,
+      language: 'vi',
+      priority: 0,
+      status: 'Active',
+      categoryId: form.getFieldValue('categoryId') || null,
+    })
+    form.setFieldValue('keywordId', data.id)
+    setNewKeywordName('')
+    message.success('Đã thêm từ khóa mới')
+    await queryClient.invalidateQueries({ queryKey: ['seo-keywords-options'] })
+    await queryClient.invalidateQueries({ queryKey: ['seo-keywords'] })
+  }
+
+  const uploadMedia = async (options: { file: unknown; onSuccess?: (body: unknown) => void; onError?: (error: Error) => void }) => {
+    const file = options.file as File
+    const formData = new FormData()
+    formData.append('file', file)
+
+    try {
+      setUploadingMedia(true)
+      const { data } = await api.post<{ url: string }>('/seo/articles/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      form.setFieldValue('featuredImageUrl', data.url)
+      message.success('Đã tải file lên')
+      options.onSuccess?.(data)
+    } catch (error) {
+      options.onError?.(error as Error)
+      message.error('Tải file thất bại')
+    } finally {
+      setUploadingMedia(false)
+    }
+  }
+
+  const resetFilters = () => {
+    setSearch('')
+    setStatus(undefined)
+    setFilterKeywordId(undefined)
+    setFilterCategoryId(undefined)
+    setFilterAiGenerated(undefined)
+    setCreatedFrom(undefined)
+    setCreatedTo(undefined)
+    setMinWords(undefined)
+    setMaxWords(undefined)
+    setPage(1)
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: (values: ArticleFormValues) => {
+      const payload = {
+        ...values,
+        title: values.title.trim(),
+        content: values.content.trim(),
+        status: values.status ?? 'Draft',
+        categoryId: values.categoryId || null,
+      }
+      return editing
+        ? api.put(`/seo/articles/${editing.id}`, payload)
+        : api.post('/seo/articles', payload)
+    },
+    onSuccess: async () => {
+      message.success(editing ? 'Đã cập nhật bài viết' : 'Đã thêm bài viết')
+      setModalOpen(false)
+      setEditing(null)
+      form.resetFields()
+      await queryClient.invalidateQueries({ queryKey: ['seo-articles'] })
+      await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/seo/articles/${id}`),
+    onSuccess: async () => {
+      message.success('Đã xóa bài viết')
+      await queryClient.invalidateQueries({ queryKey: ['seo-articles'] })
+    },
+  })
+
+  const generateMutation = useMutation({
+    mutationFn: (values: GenerateFormValues) => api.post('/seo/articles/generate', {
+      ...values,
+      categoryId: values.categoryId || null,
+    }),
+    onSuccess: async () => {
+      message.success('Đã sinh bài viết AI')
+      setGenerateOpen(false)
+      generateForm.resetFields()
+      await queryClient.invalidateQueries({ queryKey: ['seo-articles'] })
+    },
+  })
+
+  const openCreate = () => {
+    setEditing(null)
+    form.setFieldsValue({ status: 'Draft' })
+    setModalOpen(true)
+  }
+
+  const openEdit = async (record: SeoArticle) => {
+    const { data: full } = await api.get<SeoArticle>(`/seo/articles/${record.id}`)
+    setEditing(full)
+    form.setFieldsValue({
+      title: full.title,
+      content: full.content ?? '',
+      metaDescription: full.metaDescription,
+      metaKeywords: full.metaKeywords,
+      slug: full.slug,
+      featuredImageUrl: full.featuredImageUrl,
+      status: full.status,
+      reviewNote: full.reviewNote,
+      keywordId: full.keywordId ?? full.keyword?.id,
+      categoryId: full.categoryId ?? full.category?.id,
+    })
+    setModalOpen(true)
+  }
+
+  const columns: ColumnsType<SeoArticle> = [
+    {
+      title: 'Tiêu đề',
+      dataIndex: 'title',
+      render: (value, record) => (
+        <Space direction="vertical" size={0}>
+          <strong>{value}</strong>
+          <span style={{ color: '#8c8c8c', fontSize: 12 }}>{record.slug}</span>
+        </Space>
+      ),
+    },
+    { title: 'Từ khóa', dataIndex: ['keyword', 'keyword'], width: 180 },
+    { title: 'Nhóm', dataIndex: ['category', 'name'], width: 160, render: v => v ?? '-' },
+    { title: 'Từ', dataIndex: 'wordCount', width: 80, align: 'right' },
+    {
+      title: 'AI',
+      dataIndex: 'aiGenerated',
+      width: 70,
+      render: (v: boolean) => v ? <Tag color="purple">AI</Tag> : null,
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      width: 120,
+      render: (v: ArticleStatus) => <Tag color={statusColor[v]}>{v}</Tag>,
+    },
+    {
+      title: '',
+      key: 'action',
+      width: 140,
+      render: (_, record) => (
+        <Space>
+          <Tooltip title="Xem">
+            <Button size="small" icon={<EyeOutlined />} onClick={() => setViewing(record)} />
+          </Tooltip>
+          <Tooltip title="Sửa">
+            <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(record)} />
+          </Tooltip>
+          <Popconfirm
+            title="Xóa bài viết?"
+            okText="Xóa"
+            cancelText="Hủy"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => deleteMutation.mutate(record.id)}
+          >
+            <Button size="small" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
+      ),
+    },
   ]
 
-  return <Table rowKey="id" columns={columns} dataSource={data?.items ?? []} loading={isLoading} pagination={{ pageSize: 20 }} />
+  const handleTableChange = (pagination: TablePaginationConfig) => {
+    setPage(pagination.current ?? 1)
+    setPageSize(pagination.pageSize ?? 20)
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Bài viết SEO"
+        breadcrumbs={[{ title: 'SEO' }, { title: 'Bài viết' }]}
+        actions={
+          <>
+            <Button onClick={() => refetch()}>Tải lại</Button>
+            <Button icon={<RobotOutlined />} onClick={() => setGenerateOpen(true)}>Sinh bài AI</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>Thêm bài viết</Button>
+          </>
+        }
+      >
+        <Space wrap>
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            placeholder="Tìm bài viết..."
+            value={search}
+            onChange={e => { setSearch(e.target.value); setPage(1) }}
+            style={{ width: 280 }}
+          />
+          <Select
+            allowClear
+            placeholder="Trạng thái"
+            value={status}
+            options={statusOptions}
+            onChange={value => { setStatus(value); setPage(1) }}
+            style={{ width: 160 }}
+          />
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="Từ khóa"
+            value={filterKeywordId}
+            options={keywordOptions}
+            onChange={value => { setFilterKeywordId(value); setPage(1) }}
+            style={{ width: 220 }}
+          />
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="Nhóm"
+            value={filterCategoryId}
+            options={categoryOptions}
+            onChange={value => { setFilterCategoryId(value); setPage(1) }}
+            style={{ width: 180 }}
+          />
+          <Select
+            allowClear
+            placeholder="Nguồn"
+            value={filterAiGenerated}
+            options={[
+              { value: true, label: 'AI' },
+              { value: false, label: 'Thủ công' },
+            ]}
+            onChange={value => { setFilterAiGenerated(value); setPage(1) }}
+            style={{ width: 130 }}
+          />
+          <Input
+            type="date"
+            value={createdFrom}
+            onChange={e => { setCreatedFrom(e.target.value || undefined); setPage(1) }}
+            style={{ width: 150 }}
+          />
+          <Input
+            type="date"
+            value={createdTo}
+            onChange={e => { setCreatedTo(e.target.value || undefined); setPage(1) }}
+            style={{ width: 150 }}
+          />
+          <InputNumber
+            min={0}
+            placeholder="Từ tối thiểu"
+            value={minWords}
+            onChange={value => { setMinWords(value ?? undefined); setPage(1) }}
+            style={{ width: 130 }}
+          />
+          <InputNumber
+            min={0}
+            placeholder="Từ tối đa"
+            value={maxWords}
+            onChange={value => { setMaxWords(value ?? undefined); setPage(1) }}
+            style={{ width: 130 }}
+          />
+          <Button icon={<ClearOutlined />} onClick={resetFilters}>Xóa lọc</Button>
+        </Space>
+      </PageHeader>
+
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table
+          rowKey="id"
+          columns={columns}
+          dataSource={data?.items ?? []}
+          loading={isLoading || deleteMutation.isPending}
+          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true }}
+          onChange={handleTableChange}
+        />
+      </Card>
+
+      <Modal
+        title={editing ? 'Sửa bài viết' : 'Thêm bài viết'}
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => form.submit()}
+        okText={editing ? 'Cập nhật' : 'Thêm'}
+        confirmLoading={saveMutation.isPending}
+        width={900}
+      >
+        <Form form={form} layout="vertical" onFinish={values => saveMutation.mutate(values)}>
+          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Nhập tiêu đề' }]}>
+            <Input maxLength={500} />
+          </Form.Item>
+
+          <Space.Compact style={{ width: '100%', gap: 12 }}>
+            <Form.Item name="keywordId" label="Từ khóa" rules={[{ required: true, message: 'Chọn từ khóa' }]} style={{ flex: 1 }}>
+              <Select
+                showSearch
+                optionFilterProp="label"
+                options={keywordOptions}
+                popupRender={menu => (
+                  <>
+                    {menu}
+                    <Divider style={{ margin: '8px 0' }} />
+                    <Space.Compact style={{ width: '100%' }}>
+                      <Input
+                        placeholder="Thêm từ khóa mới"
+                        value={newKeywordName}
+                        onChange={e => setNewKeywordName(e.target.value)}
+                        onKeyDown={e => e.stopPropagation()}
+                      />
+                      <Button icon={<PlusCircleOutlined />} onClick={createKeywordQuick}>Thêm</Button>
+                    </Space.Compact>
+                  </>
+                )}
+              />
+            </Form.Item>
+            <Form.Item name="categoryId" label="Nhóm" style={{ flex: 1 }}>
+              <Select
+                allowClear
+                options={categoryOptions}
+                popupRender={menu => (
+                  <>
+                    {menu}
+                    <Divider style={{ margin: '8px 0' }} />
+                    <Space.Compact style={{ width: '100%' }}>
+                      <Input
+                        placeholder="Thêm nhóm mới"
+                        value={newCategoryName}
+                        onChange={e => setNewCategoryName(e.target.value)}
+                        onKeyDown={e => e.stopPropagation()}
+                      />
+                      <Button icon={<PlusCircleOutlined />} onClick={createCategoryQuick}>Thêm</Button>
+                    </Space.Compact>
+                  </>
+                )}
+              />
+            </Form.Item>
+            <Form.Item name="status" label="Trạng thái" style={{ width: 160 }}>
+              <Select options={statusOptions} />
+            </Form.Item>
+          </Space.Compact>
+
+          <Form.Item name="slug" label="Slug">
+            <Input placeholder="Tự tạo từ tiêu đề nếu bỏ trống" />
+          </Form.Item>
+          <Form.Item name="metaDescription" label="Meta description">
+            <Input.TextArea rows={2} maxLength={300} showCount />
+          </Form.Item>
+          <Form.Item name="metaKeywords" label="Meta keywords">
+            <Input />
+          </Form.Item>
+          <Form.Item name="featuredImageUrl" label="Ảnh/video đại diện">
+            <Space.Compact style={{ width: '100%' }}>
+              <Input placeholder="Dán URL ảnh/video hoặc tải file từ máy" />
+              <Upload
+                accept="image/*,video/*"
+                showUploadList={false}
+                customRequest={uploadMedia}
+              >
+                <Button loading={uploadingMedia} icon={<UploadOutlined />}>Tải lên</Button>
+              </Upload>
+            </Space.Compact>
+          </Form.Item>
+          <Form.Item shouldUpdate noStyle>
+            {({ getFieldValue }) => {
+              const mediaUrl = getFieldValue('featuredImageUrl') as string | undefined
+              if (!mediaUrl) return null
+              const previewUrl = resolveMediaUrl(mediaUrl)
+              const isVideo = isVideoUrl(previewUrl)
+              return (
+                <div style={{ marginTop: -12, marginBottom: 16 }}>
+                  {isVideo ? (
+                    <video src={previewUrl} controls style={{ width: '100%', maxHeight: 260, borderRadius: 8, background: '#000' }} />
+                  ) : (
+                    <Image
+                      src={previewUrl}
+                      alt="Ảnh đại diện"
+                      style={{ maxHeight: 260, objectFit: 'cover', borderRadius: 8 }}
+                      fallback="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='640' height='260'><rect width='100%25' height='100%25' fill='%23f5f5f5'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23999' font-family='Arial' font-size='18'>Không tải được ảnh</text></svg>"
+                    />
+                  )}
+                </div>
+              )
+            }}
+          </Form.Item>
+          <Form.Item name="content" label="Nội dung" rules={[{ required: true, message: 'Nhập nội dung' }]}>
+            <Input.TextArea rows={12} />
+          </Form.Item>
+          <Form.Item name="reviewNote" label="Ghi chú duyệt">
+            <Input.TextArea rows={2} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="Sinh bài viết AI"
+        open={generateOpen}
+        onCancel={() => setGenerateOpen(false)}
+        onOk={() => generateForm.submit()}
+        okText="Sinh bài"
+        confirmLoading={generateMutation.isPending}
+      >
+        <Form form={generateForm} layout="vertical" onFinish={values => generateMutation.mutate(values)}>
+          <Form.Item name="keywordId" label="Từ khóa" rules={[{ required: true, message: 'Chọn từ khóa' }]}>
+            <Select showSearch optionFilterProp="label" options={keywordOptions} />
+          </Form.Item>
+          <Form.Item name="categoryId" label="Nhóm">
+            <Select allowClear options={categoryOptions} />
+          </Form.Item>
+          <Form.Item name="title" label="Tiêu đề">
+            <Input placeholder="Bỏ trống để dùng từ khóa làm tiêu đề" />
+          </Form.Item>
+          <Form.Item name="instructions" label="Yêu cầu thêm">
+            <Input.TextArea rows={4} placeholder="Tone, cấu trúc, sản phẩm cần nhấn mạnh..." />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Drawer
+        title="Chi tiết bài viết"
+        open={!!viewing}
+        onClose={() => setViewing(null)}
+        width={900}
+        loading={detailLoading}
+        extra={detail && (
+          <Button icon={<EditOutlined />} onClick={() => openEdit(detail)}>
+            Sửa
+          </Button>
+        )}
+      >
+        {detail && (
+          <Space direction="vertical" size={18} style={{ width: '100%' }}>
+            <div>
+              <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>{detail.title}</Title>
+              <Space wrap>
+                <Tag color={statusColor[detail.status]}>{detail.status}</Tag>
+                {detail.aiGenerated && <Tag color="purple">AI{detail.aiModel ? ` - ${detail.aiModel}` : ''}</Tag>}
+                <Tag>{detail.wordCount} từ</Tag>
+                {detail.readTimeMinutes && <Tag>{detail.readTimeMinutes} phút đọc</Tag>}
+              </Space>
+            </div>
+
+            {detail.featuredImageUrl && (
+              isVideoUrl(detail.featuredImageUrl) ? (
+                <video
+                  src={resolveMediaUrl(detail.featuredImageUrl)}
+                  controls
+                  style={{ width: '100%', maxHeight: 360, borderRadius: 8, background: '#000' }}
+                />
+              ) : (
+                <Image
+                  src={resolveMediaUrl(detail.featuredImageUrl)}
+                  alt={detail.title}
+                  width="100%"
+                  style={{ maxHeight: 360, objectFit: 'cover', borderRadius: 8 }}
+                  fallback="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='320'><rect width='100%25' height='100%25' fill='%23f5f5f5'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23999' font-family='Arial' font-size='20'>Không tải được ảnh</text></svg>"
+                />
+              )
+            )}
+
+            <Descriptions bordered size="small" column={2}>
+              <Descriptions.Item label="Từ khóa">
+                {detail.keyword?.keyword ? <Tag color="blue">{detail.keyword.keyword}</Tag> : '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Nhóm">
+                {detail.category?.name ?? '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Slug" span={2}>
+                <Text copyable>{detail.slug ?? '-'}</Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="Meta keywords" span={2}>
+                {detail.metaKeywords ?? '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Ngày tạo">
+                {formatDate(detail.createdAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Người tạo">
+                {detail.createdBy || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Ngày sửa">
+                {formatDate(detail.modifiedAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Người sửa">
+                {detail.modifiedBy || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Ngày xuất bản">
+                {formatDate(detail.publishedAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Lượt xem">
+                {detail.viewCount ?? 0}
+              </Descriptions.Item>
+            </Descriptions>
+
+            {detail.metaDescription && (
+              <div>
+                <Text strong>Meta description</Text>
+                <Paragraph style={{ marginTop: 6, marginBottom: 0 }}>
+                  {detail.metaDescription}
+                </Paragraph>
+              </div>
+            )}
+
+            {detail.reviewNote && (
+              <div>
+                <Text strong>Ghi chú duyệt</Text>
+                <Paragraph style={{ marginTop: 6, marginBottom: 0 }}>
+                  {detail.reviewNote}
+                </Paragraph>
+              </div>
+            )}
+
+            {detail.aiPrompt && (
+              <div>
+                <Text strong>Prompt AI</Text>
+                <Paragraph style={{ marginTop: 6, marginBottom: 0, whiteSpace: 'pre-wrap' }}>
+                  {detail.aiPrompt}
+                </Paragraph>
+              </div>
+            )}
+
+            <Divider plain>Nội dung</Divider>
+            <Space wrap>
+              <Button onClick={() => navigator.clipboard.writeText(detail.content ?? '')}>
+                Sao chép nội dung
+              </Button>
+            </Space>
+            <div
+              style={{
+                whiteSpace: 'pre-wrap',
+                lineHeight: 1.75,
+                padding: 16,
+                border: '1px solid #f0f0f0',
+                borderRadius: 8,
+                background: '#fff',
+              }}
+            >
+              {detail.content}
+            </div>
+          </Space>
+        )}
+      </Drawer>
+    </>
+  )
 }
