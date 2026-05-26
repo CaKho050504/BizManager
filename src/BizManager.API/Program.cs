@@ -57,11 +57,18 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    Console.WriteLine("[Startup] Connecting to database...");
     await db.Database.MigrateAsync();
+    Console.WriteLine("[Startup] Migrations done. Seeding...");
     await DataSeeder.SeedAsync(db);
+    Console.WriteLine("[Startup] Seed done.");
 }
 
 app.UseMiddleware<ExceptionMiddleware>();
+app.UseSerilogRequestLogging(options =>
+{
+    options.MessageTemplate = "[HTTP] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
+});
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -73,4 +80,5 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapControllers();
+Console.WriteLine("[Startup] App is ready at http://localhost:5013");
 app.Run();
