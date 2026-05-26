@@ -10,6 +10,7 @@ import SeoArticlePage from '../features/seo/SeoArticlePage'
 import TerritoryPage from '../features/territory/TerritoryPage'
 import ReportPage from '../features/report/ReportPage'
 import ProfilePage from '../features/profile/ProfilePage'
+import ContractPage from '../features/contract/ContractPage'
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: <DashboardPage /> },
       { path: 'customers', element: <CustomerListPage /> },
+      { path: 'contracts', element: <ContractPage /> },
       { path: 'seo/keywords', element: <SeoKeywordPage /> },
       { path: 'seo/articles', element: <SeoArticlePage /> },
       { path: 'territories', element: <TerritoryPage /> },

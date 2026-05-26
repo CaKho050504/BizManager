@@ -8,8 +8,8 @@ import PageHeader from '../../components/common/PageHeader'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import {
   AppstoreOutlined, ClearOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined,
-  EyeOutlined, FileTextOutlined, PlusCircleOutlined, PlusOutlined,
-  RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined,
+  EyeOutlined, FileTextOutlined, FilterOutlined, PlusCircleOutlined, PlusOutlined,
+  ReloadOutlined, RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -146,6 +146,7 @@ export default function SeoArticlePage() {
   const [minWords, setMinWords] = useState<number | undefined>()
   const [maxWords, setMaxWords] = useState<number | undefined>()
   const [sort, setSort] = useState<SortValue>('created-desc')
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [editing, setEditing] = useState<SeoArticle | null>(null)
@@ -258,6 +259,14 @@ export default function SeoArticlePage() {
       setUploadingMedia(false)
     }
   }
+
+  const activeFilterCount = [
+    filterKeywordId, filterCategoryId,
+    filterAiGenerated !== undefined ? filterAiGenerated : undefined,
+    createdFrom, createdTo,
+    minWords !== undefined ? minWords : undefined,
+    maxWords !== undefined ? maxWords : undefined,
+  ].filter(v => v !== undefined && v !== null).length
 
   const resetFilters = () => {
     setSearch('')
@@ -415,7 +424,7 @@ export default function SeoArticlePage() {
           </>
         }
       >
-        <Space wrap>
+        <Space wrap style={{ marginBottom: showAdvanced ? 8 : 0 }}>
           <Input
             allowClear
             prefix={<SearchOutlined />}
@@ -433,77 +442,99 @@ export default function SeoArticlePage() {
             style={{ width: 160 }}
           />
           <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="Từ khóa"
-            value={filterKeywordId}
-            options={keywordOptions}
-            onChange={value => { setFilterKeywordId(value); setPage(1) }}
-            style={{ width: 220 }}
-          />
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="Nhóm"
-            value={filterCategoryId}
-            options={categoryOptions}
-            onChange={value => { setFilterCategoryId(value); setPage(1) }}
-            style={{ width: 180 }}
-          />
-          <Select
-            allowClear
-            placeholder="Nguồn"
-            value={filterAiGenerated}
-            options={[
-              { value: true, label: 'AI' },
-              { value: false, label: 'Thủ công' },
-            ]}
-            onChange={value => { setFilterAiGenerated(value); setPage(1) }}
-            style={{ width: 130 }}
-          />
-          <Select
             value={sort}
             options={sortOptions}
             onChange={value => { setSort(value); setPage(1) }}
             style={{ width: 170 }}
           />
-          <Text type="secondary">Ngày tạo</Text>
-          <DatePicker
-            allowClear
-            format="DD/MM/YYYY"
-            placeholder="Từ ngày"
-            value={createdFrom ? dayjs(createdFrom) : null}
-            maxDate={createdTo ? dayjs(createdTo) : undefined}
-            onChange={value => { setCreatedFrom(value?.format('YYYY-MM-DD')); setPage(1) }}
-            style={{ width: 150 }}
-          />
-          <DatePicker
-            allowClear
-            format="DD/MM/YYYY"
-            placeholder="Đến ngày"
-            value={createdTo ? dayjs(createdTo) : null}
-            minDate={createdFrom ? dayjs(createdFrom) : undefined}
-            onChange={value => { setCreatedTo(value?.format('YYYY-MM-DD')); setPage(1) }}
-            style={{ width: 150 }}
-          />
-          <InputNumber
-            min={0}
-            placeholder="Từ tối thiểu"
-            value={minWords}
-            onChange={value => { setMinWords(value ?? undefined); setPage(1) }}
-            style={{ width: 130 }}
-          />
-          <InputNumber
-            min={0}
-            placeholder="Từ tối đa"
-            value={maxWords}
-            onChange={value => { setMaxWords(value ?? undefined); setPage(1) }}
-            style={{ width: 130 }}
-          />
-          <Button icon={<ClearOutlined />} onClick={resetFilters}>Xóa lọc</Button>
+          <Button
+            icon={<FilterOutlined />}
+            onClick={() => setShowAdvanced(v => !v)}
+            type={showAdvanced || activeFilterCount > 0 ? 'primary' : 'default'}
+            ghost={showAdvanced || activeFilterCount > 0}
+          >
+            Nâng cao {activeFilterCount > 0 && `(${activeFilterCount})`}
+          </Button>
+          {activeFilterCount > 0 && (
+            <Button icon={<ClearOutlined />} onClick={resetFilters}>Xóa bộ lọc</Button>
+          )}
         </Space>
+
+        {showAdvanced && (
+          <Card size="small" style={{ marginTop: 0, background: '#fafafa' }} styles={{ body: { padding: '12px 16px' } }}>
+            <Row gutter={[12, 0]} align="bottom">
+              <Col span={6}>
+                <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Từ khóa</div>
+                <Select
+                  allowClear showSearch optionFilterProp="label"
+                  placeholder="Tất cả từ khóa"
+                  value={filterKeywordId}
+                  options={keywordOptions}
+                  onChange={value => { setFilterKeywordId(value); setPage(1) }}
+                  style={{ width: '100%' }}
+                />
+              </Col>
+              <Col span={5}>
+                <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Nhóm</div>
+                <Select
+                  allowClear showSearch optionFilterProp="label"
+                  placeholder="Tất cả nhóm"
+                  value={filterCategoryId}
+                  options={categoryOptions}
+                  onChange={value => { setFilterCategoryId(value); setPage(1) }}
+                  style={{ width: '100%' }}
+                />
+              </Col>
+              <Col span={4}>
+                <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Nguồn</div>
+                <Select
+                  allowClear
+                  placeholder="Tất cả"
+                  value={filterAiGenerated}
+                  options={[{ value: true, label: 'AI tạo' }, { value: false, label: 'Thủ công' }]}
+                  onChange={value => { setFilterAiGenerated(value); setPage(1) }}
+                  style={{ width: '100%' }}
+                />
+              </Col>
+              <Col span={5}>
+                <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Ngày tạo</div>
+                <Space.Compact style={{ width: '100%' }}>
+                  <DatePicker
+                    allowClear format="DD/MM/YYYY" placeholder="Từ ngày"
+                    value={createdFrom ? dayjs(createdFrom) : null}
+                    maxDate={createdTo ? dayjs(createdTo) : undefined}
+                    onChange={value => { setCreatedFrom(value?.format('YYYY-MM-DD')); setPage(1) }}
+                    style={{ width: '50%' }}
+                  />
+                  <DatePicker
+                    allowClear format="DD/MM/YYYY" placeholder="Đến ngày"
+                    value={createdTo ? dayjs(createdTo) : null}
+                    minDate={createdFrom ? dayjs(createdFrom) : undefined}
+                    onChange={value => { setCreatedTo(value?.format('YYYY-MM-DD')); setPage(1) }}
+                    style={{ width: '50%' }}
+                  />
+                </Space.Compact>
+              </Col>
+              <Col span={4}>
+                <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Số từ</div>
+                <Space.Compact style={{ width: '100%' }}>
+                  <InputNumber
+                    min={0} placeholder="Từ"
+                    value={minWords}
+                    onChange={value => { setMinWords(value ?? undefined); setPage(1) }}
+                    style={{ width: '50%' }}
+                  />
+                  <InputNumber
+                    min={0} placeholder="Đến"
+                    value={maxWords}
+                    onChange={value => { setMaxWords(value ?? undefined); setPage(1) }}
+                    style={{ width: '50%' }}
+                  />
+                </Space.Compact>
+              </Col>
+            </Row>
+          </Card>
+        )}
       </PageHeader>
 
       <Tabs

@@ -82,6 +82,7 @@ public class Contract : BaseEntity
     public ContractStatus Status { get; set; } = ContractStatus.Draft;
     public string? SignedBy { get; set; }
     public DateTime? SignedDate { get; set; }
+    public string? SignatureUrl { get; set; }
     public string? Note { get; set; }
     public ICollection<FileAttachment> Attachments { get; set; } = [];
 }

@@ -6,8 +6,8 @@ import {
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
-  ReloadOutlined, UnorderedListOutlined, AppstoreOutlined,
-  PhoneOutlined, MailOutlined, TeamOutlined,
+  UnorderedListOutlined, AppstoreOutlined,
+  PhoneOutlined, MailOutlined, TeamOutlined, FilterOutlined, ClearOutlined,
   FileTextOutlined, EllipsisOutlined, GlobalOutlined, InfoCircleOutlined,
   InteractionOutlined, FieldTimeOutlined, HistoryOutlined,
 } from '@ant-design/icons'
@@ -122,6 +122,7 @@ export default function CustomerListPage() {
   const [statusFilter, setStatusFilter]   = useState<string | undefined>()
   const [sourceFilter, setSourceFilter]   = useState<string | undefined>()
   const [industryFilter, setIndustryFilter] = useState<string | undefined>()
+  const [showAdvanced, setShowAdvanced]   = useState(false)
   const [page, setPage]                   = useState(1)
   const [pageSize, setPageSize]           = useState(20)
   const [upsertOpen, setUpsertOpen]       = useState(false)
@@ -219,6 +220,8 @@ export default function CustomerListPage() {
     })
   }
 
+  const activeFilterCount = [sourceFilter, industryFilter].filter(Boolean).length
+
   const handleResetFilters = () => {
     setSearch(''); setStatusFilter(undefined); setSourceFilter(undefined)
     setIndustryFilter(undefined); setPage(1)
@@ -286,41 +289,59 @@ export default function CustomerListPage() {
         }
       />
 
-      <Card styles={{ body: { padding: '12px 16px' } }} bordered={false}>
-        <Row gutter={[12, 12]} align="middle">
-          <Col xs={24} sm={8} md={6}>
-            <Input
-              prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
-              placeholder="Mã, tên, SĐT, email..."
-              value={search}
-              onChange={e => { setSearch(e.target.value); setPage(1) }}
-              allowClear
-            />
-          </Col>
-          <Col xs={12} sm={4} md={4}>
-            <Select style={{ width: '100%' }} placeholder="Trạng thái" value={statusFilter}
-              onChange={v => { setStatusFilter(v); setPage(1) }} allowClear
-              options={STATUS_DEFS.map(s => ({ value: s.value, label: s.label }))} />
-          </Col>
-          <Col xs={12} sm={6} md={5}>
-            <Select style={{ width: '100%' }} placeholder="Ngành nghề" value={industryFilter}
-              onChange={v => { setIndustryFilter(v); setPage(1) }} allowClear
-              options={INDUSTRY_OPTIONS} />
-          </Col>
-          <Col xs={12} sm={6} md={5}>
-            <Select style={{ width: '100%' }} placeholder="Nguồn khách hàng" value={sourceFilter}
-              onChange={v => { setSourceFilter(v); setPage(1) }} allowClear
-              options={SOURCE_OPTIONS} />
-          </Col>
-          <Col xs={12} sm={6} md={4}>
-            <Space>
-              <Button icon={<ReloadOutlined />} onClick={handleResetFilters}>Reset</Button>
-              <Tooltip title="Tải lại dữ liệu">
-                <Button icon={<InteractionOutlined />} onClick={() => refetch()} />
-              </Tooltip>
-            </Space>
-          </Col>
-        </Row>
+      <Card styles={{ body: { padding: '12px 16px' } }}>
+        <Space wrap style={{ marginBottom: showAdvanced ? 8 : 0 }}>
+          <Input
+            prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+            placeholder="Mã, tên, SĐT, email..."
+            value={search}
+            onChange={e => { setSearch(e.target.value); setPage(1) }}
+            allowClear
+            style={{ width: 260 }}
+          />
+          <Select
+            style={{ width: 160 }} placeholder="Trạng thái" value={statusFilter}
+            onChange={v => { setStatusFilter(v); setPage(1) }} allowClear
+            options={STATUS_DEFS.map(s => ({ value: s.value, label: s.label }))}
+          />
+          <Button
+            icon={<FilterOutlined />}
+            onClick={() => setShowAdvanced(v => !v)}
+            type={showAdvanced || activeFilterCount > 0 ? 'primary' : 'default'}
+            ghost={showAdvanced || activeFilterCount > 0}
+          >
+            Nâng cao {activeFilterCount > 0 && `(${activeFilterCount})`}
+          </Button>
+          {activeFilterCount > 0 && (
+            <Button icon={<ClearOutlined />} onClick={handleResetFilters}>Xóa bộ lọc</Button>
+          )}
+          <Tooltip title="Tải lại dữ liệu">
+            <Button icon={<InteractionOutlined />} onClick={() => refetch()} />
+          </Tooltip>
+        </Space>
+
+        {showAdvanced && (
+          <Card size="small" style={{ marginTop: 0, background: '#fafafa' }} styles={{ body: { padding: '12px 16px' } }}>
+            <Row gutter={[12, 0]} align="bottom">
+              <Col span={8}>
+                <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Ngành nghề</div>
+                <Select
+                  style={{ width: '100%' }} placeholder="Tất cả ngành nghề" value={industryFilter}
+                  onChange={v => { setIndustryFilter(v); setPage(1) }} allowClear
+                  options={INDUSTRY_OPTIONS}
+                />
+              </Col>
+              <Col span={8}>
+                <div style={{ marginBottom: 4, fontSize: 12, color: '#595959' }}>Nguồn khách hàng</div>
+                <Select
+                  style={{ width: '100%' }} placeholder="Tất cả nguồn" value={sourceFilter}
+                  onChange={v => { setSourceFilter(v); setPage(1) }} allowClear
+                  options={SOURCE_OPTIONS}
+                />
+              </Col>
+            </Row>
+          </Card>
+        )}
       </Card>
 
       <Tabs

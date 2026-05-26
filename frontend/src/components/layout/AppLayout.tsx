@@ -7,8 +7,7 @@ import {
 import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,
   LogoutOutlined, UserOutlined, BellOutlined, DeleteOutlined,
-  EnvironmentOutlined,
-  FileTextOutlined, SearchOutlined,
+  FileProtectOutlined, FileTextOutlined, SearchOutlined,
 } from '@ant-design/icons'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
@@ -51,11 +50,11 @@ interface SubItem {
 }
 
 const TOP_MODULES: TopModule[] = [
-  { key: '/dashboard',   icon: <DashboardOutlined />,  label: 'Tổng quan' },
-  { key: '/customers',   icon: <TeamOutlined />,        label: 'Khách hàng' },
-  { key: 'seo',          icon: <GlobalOutlined />,      label: 'SEO', defaultPath: '/seo/keywords' },
-  { key: '/territories', icon: <EnvironmentOutlined />, label: 'Vùng / Khu vực' },
-  { key: '/reports',     icon: <BarChartOutlined />,    label: 'Báo cáo' },
+  { key: '/dashboard',   icon: <DashboardOutlined />,    label: 'Tổng quan' },
+  { key: '/customers',   icon: <TeamOutlined />,          label: 'Khách hàng' },
+  { key: '/contracts',   icon: <FileProtectOutlined />,   label: 'Hợp đồng' },
+  { key: 'seo',          icon: <GlobalOutlined />,        label: 'SEO', defaultPath: '/seo/keywords' },
+  { key: '/reports',     icon: <BarChartOutlined />,      label: 'Báo cáo' },
 ]
 
 const SUB_MENUS: Record<string, SubItem[]> = {
@@ -66,10 +65,10 @@ const SUB_MENUS: Record<string, SubItem[]> = {
 }
 
 function getActiveModule(pathname: string): string {
-  if (pathname.startsWith('/seo'))         return 'seo'
-  if (pathname.startsWith('/customers'))   return '/customers'
-  if (pathname.startsWith('/territories')) return '/territories'
-  if (pathname.startsWith('/reports'))     return '/reports'
+  if (pathname.startsWith('/seo'))       return 'seo'
+  if (pathname.startsWith('/customers')) return '/customers'
+  if (pathname.startsWith('/contracts')) return '/contracts'
+  if (pathname.startsWith('/reports'))   return '/reports'
   return '/dashboard'
 }
 

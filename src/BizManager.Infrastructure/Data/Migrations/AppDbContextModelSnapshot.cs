@@ -306,6 +306,9 @@ namespace BizManager.Infrastructure.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("SignatureUrl")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("SignedBy")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
