@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BizManager.API/BizManager.API.csproj" />
+    <Project Path="src/BizManager.Application/BizManager.Application.csproj" />
+    <Project Path="src/BizManager.Domain/BizManager.Domain.csproj" />
+    <Project Path="src/BizManager.Infrastructure/BizManager.Infrastructure.csproj" />
+  </Folder>
+</Solution>

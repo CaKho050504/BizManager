@@ -1,0 +1,30 @@
+import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { useAuthStore } from '../store/authStore'
+import AppLayout from '../components/layout/AppLayout'
+import LoginPage from '../features/auth/LoginPage'
+import CustomerListPage from '../features/customer/CustomerListPage'
+import SeoKeywordPage from '../features/seo/SeoKeywordPage'
+import SeoArticlePage from '../features/seo/SeoArticlePage'
+import TerritoryPage from '../features/territory/TerritoryPage'
+import ReportPage from '../features/report/ReportPage'
+
+function PrivateRoute({ children }: { children: React.ReactNode }) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  return isAuthenticated() ? <>{children}</> : <Navigate to="/login" replace />
+}
+
+export const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  {
+    path: '/',
+    element: <PrivateRoute><AppLayout /></PrivateRoute>,
+    children: [
+      { index: true, element: <Navigate to="/customers" replace /> },
+      { path: 'customers', element: <CustomerListPage /> },
+      { path: 'seo/keywords', element: <SeoKeywordPage /> },
+      { path: 'seo/articles', element: <SeoArticlePage /> },
+      { path: 'territories', element: <TerritoryPage /> },
+      { path: 'reports', element: <ReportPage /> },
+    ],
+  },
+])
