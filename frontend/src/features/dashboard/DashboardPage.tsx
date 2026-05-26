@@ -1,154 +1,201 @@
-import { Card, Col, Row, Statistic, Table, Tag, Typography, Progress } from 'antd'
+import { Card, Col, Row, Statistic, Table, Tag, Typography, Progress, Skeleton, Empty, Button } from 'antd'
 import {
   ArrowUpOutlined, ArrowDownOutlined,
-  FileTextOutlined, GlobalOutlined, TrophyOutlined,
+  FileTextOutlined, GlobalOutlined, TrophyOutlined, TeamOutlined, EyeOutlined,
 } from '@ant-design/icons'
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid,
-  Tooltip, Legend, ResponsiveContainer,
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+  PieChart, Pie, Cell,
 } from 'recharts'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import type { ColumnsType } from 'antd/es/table'
+import api from '../../lib/axios'
 
 const { Title, Text } = Typography
 
-// ── Mock data (sẽ thay bằng API call) ────────────────────────────────────────
+// ── Types ─────────────────────────────────────────────────────────────────────
 
-const keywordStats = [
-  { label: 'Tổng từ khóa', value: 584, color: '#1677ff', icon: <GlobalOutlined /> },
-  { label: 'Top 3', value: 42, color: '#52c41a', suffix: 'từ khóa', trend: +5 },
-  { label: 'Top 4 → 10', value: 87, color: '#73d13d', suffix: 'từ khóa', trend: +12 },
-  { label: 'Top 11 → 20', value: 113, color: '#faad14', suffix: 'từ khóa', trend: -3 },
-  { label: 'Top 21 → 50', value: 156, color: '#ff7a45', suffix: 'từ khóa', trend: -8 },
-  { label: 'Top 51 → 100', value: 186, color: '#ff4d4f', suffix: 'từ khóa', trend: +2 },
+interface DashboardStats {
+  keywords: { total: number; top3: number; top4to10: number; top11to20: number; top21to50: number; top51to100: number }
+  articles: { total: number; pending: number; thisMonth: number; lastMonth: number }
+}
+interface TopKeyword    { id: string; keyword: string; position: number; volume: number }
+interface TrendPoint    { month: string; top3: number; top10: number; top20: number }
+interface RecentArticle { id: string; title: string; status: string; wordCount: number; createdAt: string }
+interface RecentLead    { id: string; name: string; phone?: string; source?: string; industry?: string; status: string; createdAt: string }
+
+// ── Fetchers ──────────────────────────────────────────────────────────────────
+
+const fetchStats          = () => api.get<DashboardStats>('/dashboard/stats').then(r => r.data)
+const fetchTopKeywords    = () => api.get<TopKeyword[]>('/dashboard/top-keywords').then(r => r.data)
+const fetchTrend          = () => api.get<TrendPoint[]>('/dashboard/keyword-trend').then(r => r.data)
+const fetchRecentArticles = () => api.get<RecentArticle[]>('/dashboard/recent-articles').then(r => r.data)
+const fetchRecentLeads    = () => api.get<RecentLead[]>('/dashboard/recent-leads').then(r => r.data)
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const TIER_DEFS = [
+  { label: 'Top 3',        key: 'top3'       as const, color: '#52c41a' },
+  { label: 'Top 4 → 10',   key: 'top4to10'   as const, color: '#73d13d' },
+  { label: 'Top 11 → 20',  key: 'top11to20'  as const, color: '#faad14' },
+  { label: 'Top 21 → 50',  key: 'top21to50'  as const, color: '#ff7a45' },
+  { label: 'Top 51 → 100', key: 'top51to100' as const, color: '#ff4d4f' },
 ]
 
-const chartData = [
-  { month: 'T7/24', top3: 35, top10: 68, top20: 98 },
-  { month: 'T8/24', top3: 38, top10: 72, top20: 105 },
-  { month: 'T9/24', top3: 37, top10: 70, top20: 110 },
-  { month: 'T10/24', top3: 40, top10: 75, top20: 108 },
-  { month: 'T11/24', top3: 41, top10: 79, top20: 115 },
-  { month: 'T12/24', top3: 39, top10: 77, top20: 118 },
-  { month: 'T1/25', top3: 42, top10: 80, top20: 120 },
-  { month: 'T2/25', top3: 43, top10: 82, top20: 122 },
-  { month: 'T3/25', top3: 41, top10: 81, top20: 121 },
-  { month: 'T4/25', top3: 42, top10: 83, top20: 124 },
-  { month: 'T5/25', top3: 44, top10: 87, top20: 127 },
-]
-
-interface Keyword { key: string; keyword: string; position: number; change: number; volume: number }
-
-const topKeywords: Keyword[] = [
-  { key: '1', keyword: 'ô tô độ', position: 1, change: 0, volume: 2400 },
-  { key: '2', keyword: 'mặt calang', position: 2, change: +1, volume: 1900 },
-  { key: '3', keyword: 'xpander đỏ', position: 3, change: -1, volume: 1600 },
-  { key: '4', keyword: 'vô lăng xpander', position: 4, change: +2, volume: 1200 },
-  { key: '5', keyword: 'tài carstream', position: 5, change: 0, volume: 980 },
-  { key: '6', keyword: 'đèn hậu fortuner', position: 7, change: +3, volume: 870 },
-  { key: '7', keyword: 'độ đèn ô tô', position: 8, change: -2, volume: 760 },
-  { key: '8', keyword: 'calang hilux', position: 9, change: +1, volume: 640 },
-  { key: '9', keyword: 'mâm xe mitsubishi', position: 10, change: 0, volume: 530 },
-  { key: '10', keyword: 'phụ kiện xe bán tải', position: 10, change: +4, volume: 490 },
-]
-
-const articleStats = {
-  total: 300,
-  pending: 12,
-  thisMonth: 24,
-  lastMonth: 18,
+const ARTICLE_STATUS: Record<string, { color: string; label: string }> = {
+  Draft:     { color: 'default',  label: 'Nháp' },
+  Review:    { color: 'warning',  label: 'Chờ duyệt' },
+  Published: { color: 'success',  label: 'Đã đăng' },
+  Archived:  { color: 'error',    label: 'Lưu trữ' },
 }
 
-// ── Columns ──────────────────────────────────────────────────────────────────
+const CUSTOMER_STATUS: Record<string, { color: string; label: string }> = {
+  Potential: { color: 'blue',    label: 'Tiềm năng' },
+  Active:    { color: 'success', label: 'Đang hợp tác' },
+  Inactive:  { color: 'default', label: 'Không hoạt động' },
+  Lost:      { color: 'error',   label: 'Đã mất' },
+}
 
-const keywordColumns: ColumnsType<Keyword> = [
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function rankStyle(pos: number) {
+  if (pos <= 3)  return { bg: '#f6ffed', border: '#b7eb8f', color: '#52c41a' }
+  if (pos <= 10) return { bg: '#e6f4ff', border: '#91caff', color: '#1677ff' }
+  return           { bg: '#fafafa',  border: '#d9d9d9', color: '#595959' }
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+// ── Table columns ─────────────────────────────────────────────────────────────
+
+const kwColumns: ColumnsType<TopKeyword> = [
   {
-    title: '#',
-    dataIndex: 'position',
-    width: 52,
-    render: (pos) => (
-      <div style={{
-        width: 28, height: 28, borderRadius: '50%',
-        background: pos <= 3 ? '#f6ffed' : pos <= 10 ? '#e6f4ff' : '#fafafa',
-        border: `1px solid ${pos <= 3 ? '#b7eb8f' : pos <= 10 ? '#91caff' : '#d9d9d9'}`,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontWeight: 600, fontSize: 12,
-        color: pos <= 3 ? '#52c41a' : pos <= 10 ? '#1677ff' : '#595959',
-      }}>
-        {pos}
-      </div>
-    ),
+    title: '#', dataIndex: 'position', width: 52,
+    render: (pos: number) => {
+      const { bg, border, color } = rankStyle(pos)
+      return (
+        <div style={{
+          width: 28, height: 28, borderRadius: '50%', background: bg,
+          border: `1px solid ${border}`, display: 'flex', alignItems: 'center',
+          justifyContent: 'center', fontWeight: 600, fontSize: 12, color,
+        }}>
+          {pos}
+        </div>
+      )
+    },
   },
-  { title: 'Từ khóa', dataIndex: 'keyword', render: (kw) => <Text strong>{kw}</Text> },
-  {
-    title: 'Thay đổi', dataIndex: 'change', width: 90, align: 'center',
-    render: (v) => v === 0
-      ? <Tag color="default">–</Tag>
-      : v > 0
-        ? <Tag color="success" icon={<ArrowUpOutlined />}>+{v}</Tag>
-        : <Tag color="error" icon={<ArrowDownOutlined />}>{v}</Tag>,
-  },
+  { title: 'Từ khóa', dataIndex: 'keyword', render: (kw: string) => <Text strong>{kw}</Text> },
   {
     title: 'Lượt tìm', dataIndex: 'volume', width: 100, align: 'right',
-    render: (v) => <Text type="secondary">{v.toLocaleString()}</Text>,
+    render: (v: number) => <Text type="secondary">{v > 0 ? v.toLocaleString() : '–'}</Text>,
+  },
+]
+
+const articleColumns: ColumnsType<RecentArticle> = [
+  {
+    title: 'Tiêu đề', dataIndex: 'title',
+    render: (t: string) => <Text ellipsis style={{ maxWidth: 320 }}>{t}</Text>,
+  },
+  {
+    title: 'Số từ', dataIndex: 'wordCount', width: 80, align: 'right',
+    render: (v: number) => <Text type="secondary">{v > 0 ? v.toLocaleString() : '–'}</Text>,
+  },
+  {
+    title: 'Trạng thái', dataIndex: 'status', width: 110,
+    render: (s: string) => {
+      const st = ARTICLE_STATUS[s] ?? { color: 'default', label: s }
+      return <Tag color={st.color}>{st.label}</Tag>
+    },
+  },
+  {
+    title: 'Ngày tạo', dataIndex: 'createdAt', width: 100,
+    render: (d: string) => <Text type="secondary">{formatDate(d)}</Text>,
+  },
+]
+
+const leadColumns: ColumnsType<RecentLead> = [
+  { title: 'Tên khách hàng', dataIndex: 'name', render: (n: string) => <Text strong>{n}</Text> },
+  { title: 'Điện thoại', dataIndex: 'phone', width: 120, render: (v?: string) => v ?? <Text type="secondary">–</Text> },
+  { title: 'Nguồn', dataIndex: 'source', width: 110, render: (v?: string) => v ? <Tag>{v}</Tag> : <Text type="secondary">–</Text> },
+  { title: 'Ngành nghề', dataIndex: 'industry', width: 130, render: (v?: string) => v ?? <Text type="secondary">–</Text> },
+  {
+    title: 'Trạng thái', dataIndex: 'status', width: 130,
+    render: (s: string) => {
+      const st = CUSTOMER_STATUS[s] ?? { color: 'default', label: s }
+      return <Tag color={st.color}>{st.label}</Tag>
+    },
+  },
+  {
+    title: 'Ngày tạo', dataIndex: 'createdAt', width: 100,
+    render: (d: string) => <Text type="secondary">{formatDate(d)}</Text>,
   },
 ]
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
-  const total = keywordStats[0].value
+  const navigate = useNavigate()
+
+  const { data: stats, isLoading: statsLoading } = useQuery({ queryKey: ['dashboard-stats'],          queryFn: fetchStats,          staleTime: 60_000 })
+  const { data: topKw = [],   isLoading: kwLoading }    = useQuery({ queryKey: ['dashboard-top-kw'],        queryFn: fetchTopKeywords,    staleTime: 60_000 })
+  const { data: trend = [],   isLoading: trendLoading }  = useQuery({ queryKey: ['dashboard-trend'],         queryFn: fetchTrend,          staleTime: 5 * 60_000 })
+  const { data: articles = [], isLoading: artLoading }   = useQuery({ queryKey: ['dashboard-articles'],      queryFn: fetchRecentArticles, staleTime: 60_000 })
+  const { data: leads = [],   isLoading: leadsLoading }  = useQuery({ queryKey: ['dashboard-leads'],         queryFn: fetchRecentLeads,    staleTime: 60_000 })
+
+  const total = stats?.keywords.total ?? 0
+  const art   = stats?.articles
+
+  // Donut chart data
+  const donutData = art
+    ? [
+        { name: 'Đã duyệt',  value: art.total - art.pending, fill: '#52c41a' },
+        { name: 'Chưa duyệt', value: art.pending,             fill: '#faad14' },
+      ]
+    : []
+  const pendingPct = art && art.total > 0 ? Math.round((art.pending / art.total) * 100) : 0
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* ── Title ── */}
       <div>
         <Title level={4} style={{ margin: 0 }}>Tổng quan</Title>
-        <Text type="secondary">Cập nhật lần cuối: hôm nay</Text>
+        <Text type="secondary">Dữ liệu thực từ hệ thống</Text>
       </div>
 
-      {/* ── Summary cards ── */}
+      {/* ── Keyword tier cards ── */}
       <Row gutter={[16, 16]}>
-        {/* Total */}
         <Col xs={24} sm={12} lg={4}>
-          <Card bordered={false} style={{ background: '#1677ff', color: '#fff', height: '100%' }}>
-            <Statistic
-              title={<Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13 }}>Tổng từ khóa</Text>}
-              value={584}
-              valueStyle={{ color: '#fff', fontSize: 32, fontWeight: 700 }}
-              prefix={<GlobalOutlined />}
-            />
-            <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 12 }}>organic keywords</Text>
+          <Card bordered={false} style={{ background: '#1677ff', height: '100%' }}>
+            {statsLoading ? <Skeleton active paragraph={{ rows: 1 }} /> : (
+              <>
+                <Statistic
+                  title={<Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13 }}>Tổng từ khóa</Text>}
+                  value={total}
+                  valueStyle={{ color: '#fff', fontSize: 32, fontWeight: 700 }}
+                  prefix={<GlobalOutlined />}
+                />
+                <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 12 }}>organic keywords</Text>
+              </>
+            )}
           </Card>
         </Col>
-
-        {/* Ranking tiers */}
-        {keywordStats.slice(1).map((s) => (
-          <Col xs={12} sm={6} lg={4} key={s.label}>
+        {TIER_DEFS.map(t => (
+          <Col xs={12} sm={6} lg={4} key={t.label}>
             <Card bordered={false} style={{ height: '100%' }}>
-              <div style={{ marginBottom: 4 }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>{s.label}</Text>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                <span style={{ fontSize: 28, fontWeight: 700, color: s.color, lineHeight: 1.1 }}>
-                  {s.value}
-                </span>
-                {s.trend !== undefined && (
-                  <span style={{
-                    fontSize: 12, fontWeight: 600,
-                    color: s.trend >= 0 ? '#52c41a' : '#ff4d4f',
-                  }}>
-                    {s.trend >= 0 ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
-                    {Math.abs(s.trend)}
-                  </span>
-                )}
-              </div>
-              <Progress
-                percent={Math.round((s.value / total) * 100)}
-                strokeColor={s.color}
-                showInfo={false}
-                size="small"
-                style={{ marginTop: 8 }}
-              />
+              {statsLoading ? <Skeleton active paragraph={{ rows: 1 }} /> : (
+                <>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{t.label}</Text>
+                  <div style={{ fontSize: 28, fontWeight: 700, color: t.color, lineHeight: 1.2, margin: '4px 0' }}>
+                    {stats?.keywords[t.key] ?? 0}
+                  </div>
+                  <Progress
+                    percent={total > 0 ? Math.round(((stats?.keywords[t.key] ?? 0) / total) * 100) : 0}
+                    strokeColor={t.color} showInfo={false} size="small"
+                  />
+                </>
+              )}
             </Card>
           </Col>
         ))}
@@ -156,90 +203,154 @@ export default function DashboardPage() {
 
       {/* ── Chart + Articles ── */}
       <Row gutter={[16, 16]}>
-        {/* Keyword trend chart */}
+        {/* Trend chart */}
         <Col xs={24} lg={16}>
-          <Card
-            title={<><GlobalOutlined style={{ marginRight: 8, color: '#1677ff' }} />Biểu đồ từ khóa theo tháng</>}
-            bordered={false}
-          >
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={chartData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Legend />
-                <Line type="monotone" dataKey="top3" name="Top 3" stroke="#52c41a" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="top10" name="Top 10" stroke="#1677ff" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="top20" name="Top 20" stroke="#faad14" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
+          <Card title={<><GlobalOutlined style={{ marginRight: 8, color: '#1677ff' }} />Biểu đồ thứ hạng theo tháng</>} bordered={false}>
+            {trendLoading ? <Skeleton active /> : trend.length === 0 ? (
+              <div style={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Empty description="Chưa có dữ liệu ranking" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height={260}>
+                <LineChart data={trend} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                  <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+                  <YAxis tick={{ fontSize: 12 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Line type="monotone" dataKey="top3"  name="Top 3"  stroke="#52c41a" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="top10" name="Top 10" stroke="#1677ff" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="top20" name="Top 20" stroke="#faad14" strokeWidth={2} dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </Card>
         </Col>
 
-        {/* Articles stats */}
+        {/* Articles stats + donut */}
         <Col xs={24} lg={8}>
           <Card
             title={<><FileTextOutlined style={{ marginRight: 8, color: '#722ed1' }} />Bài viết</>}
             bordered={false}
             style={{ height: '100%' }}
           >
-            <Row gutter={[0, 16]}>
-              <Col span={24}>
-                <Statistic
-                  title="Tổng bài viết"
-                  value={articleStats.total}
-                  suffix={
-                    <Tag color="warning" style={{ marginLeft: 8 }}>
-                      {articleStats.pending} chưa duyệt
-                    </Tag>
-                  }
-                />
-              </Col>
-              <Col span={24}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <Text type="secondary">Tháng này</Text>
-                  <Text strong style={{ color: '#1677ff' }}>{articleStats.thisMonth} bài</Text>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Text type="secondary">Tháng trước</Text>
-                  <Text strong>{articleStats.lastMonth} bài</Text>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
-                  <Text type="secondary">So sánh</Text>
-                  <Text strong style={{ color: articleStats.thisMonth >= articleStats.lastMonth ? '#52c41a' : '#ff4d4f' }}>
-                    {articleStats.thisMonth >= articleStats.lastMonth ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
-                    {' '}{Math.abs(articleStats.thisMonth - articleStats.lastMonth)} bài
-                    ({Math.round(Math.abs(articleStats.thisMonth - articleStats.lastMonth) / articleStats.lastMonth * 100)}%)
-                  </Text>
-                </div>
-              </Col>
-              <Col span={24} style={{ marginTop: 8 }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>Tỷ lệ duyệt</Text>
-                <Progress
-                  percent={Math.round((articleStats.total - articleStats.pending) / articleStats.total * 100)}
-                  strokeColor="#722ed1"
-                  size="small"
-                />
-              </Col>
-            </Row>
+            {statsLoading ? <Skeleton active paragraph={{ rows: 4 }} /> : art && (
+              <Row gutter={[0, 0]} align="middle">
+                {/* Donut chart */}
+                <Col span={10}>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <PieChart width={110} height={110}>
+                      <Pie
+                        data={donutData.every(d => d.value === 0) ? [{ name: 'empty', value: 1, fill: '#f0f0f0' }] : donutData}
+                        cx={50} cy={50} innerRadius={32} outerRadius={50}
+                        dataKey="value" strokeWidth={0}
+                      >
+                        {donutData.every(d => d.value === 0)
+                          ? <Cell fill="#f0f0f0" />
+                          : donutData.map((d, i) => <Cell key={i} fill={d.fill} />)
+                        }
+                      </Pie>
+                    </PieChart>
+                    <div style={{
+                      position: 'absolute', textAlign: 'center', lineHeight: 1.2,
+                      top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+                    }}>
+                      <div style={{ fontSize: 16, fontWeight: 700, color: pendingPct > 0 ? '#faad14' : '#52c41a' }}>
+                        {pendingPct}%
+                      </div>
+                      <div style={{ fontSize: 10, color: '#8c8c8c' }}>chưa duyệt</div>
+                    </div>
+                  </div>
+                </Col>
+
+                {/* Stats */}
+                <Col span={14}>
+                  <div style={{ fontSize: 13, lineHeight: 2 }}>
+                    <div>
+                      <Text type="secondary">Tổng: </Text>
+                      <Text strong>{art.total} bài </Text>
+                      {art.pending > 0 && <Text type="warning">(chưa duyệt {art.pending})</Text>}
+                    </div>
+                    <div>
+                      <Text type="secondary">Tháng này: </Text>
+                      <Text strong style={{ color: '#1677ff' }}>{art.thisMonth} bài</Text>
+                    </div>
+                    <div>
+                      <Text type="secondary">Tháng trước: </Text>
+                      <Text strong>{art.lastMonth} bài</Text>
+                    </div>
+                    {art.lastMonth > 0 && (
+                      <div>
+                        <Text type="secondary">So sánh: </Text>
+                        <Text strong style={{ color: art.thisMonth >= art.lastMonth ? '#52c41a' : '#ff4d4f' }}>
+                          {art.thisMonth >= art.lastMonth ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
+                          {' '}{Math.abs(art.thisMonth - art.lastMonth)} bài
+                        </Text>
+                      </div>
+                    )}
+                  </div>
+                </Col>
+              </Row>
+            )}
           </Card>
         </Col>
       </Row>
 
-      {/* ── Top keywords table ── */}
+      {/* ── Recent articles ── */}
+      <Card
+        title={<><FileTextOutlined style={{ marginRight: 8, color: '#722ed1' }} />Bài viết gần đây</>}
+        extra={
+          <Button type="link" icon={<EyeOutlined />} onClick={() => navigate('/seo/articles')}>
+            Xem tất cả
+          </Button>
+        }
+        bordered={false}
+      >
+        {artLoading ? <Skeleton active /> : articles.length === 0 ? (
+          <Empty description="Chưa có bài viết nào" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        ) : (
+          <Table
+            dataSource={articles}
+            columns={articleColumns}
+            rowKey="id"
+            pagination={false}
+            size="small"
+            scroll={{ x: 600 }}
+          />
+        )}
+      </Card>
+
+      {/* ── Top keywords ── */}
       <Card
         title={<><TrophyOutlined style={{ marginRight: 8, color: '#faad14' }} />Top Organic Keywords</>}
         extra={<Text type="secondary">10 từ khóa xếp hạng tốt nhất</Text>}
         bordered={false}
       >
-        <Table
-          dataSource={topKeywords}
-          columns={keywordColumns}
-          pagination={false}
-          size="small"
-          rowHoverable
-        />
+        {kwLoading ? <Skeleton active /> : topKw.length === 0 ? (
+          <Empty description="Chưa có dữ liệu từ khóa" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        ) : (
+          <Table dataSource={topKw} columns={kwColumns} rowKey="id" pagination={false} size="small" />
+        )}
+      </Card>
+
+      {/* ── Recent leads ── */}
+      <Card
+        title={<><TeamOutlined style={{ marginRight: 8, color: '#13c2c2' }} />Lead tháng này</>}
+        extra={<Text type="secondary">Khách hàng mới trong tháng</Text>}
+        bordered={false}
+      >
+        {leadsLoading ? <Skeleton active /> : leads.length === 0 ? (
+          <Empty description="Chưa có lead nào trong tháng này" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        ) : (
+          <Table
+            dataSource={leads}
+            columns={leadColumns}
+            rowKey="id"
+            pagination={false}
+            size="small"
+            scroll={{ x: 700 }}
+          />
+        )}
       </Card>
     </div>
   )
