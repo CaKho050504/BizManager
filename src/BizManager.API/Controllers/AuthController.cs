@@ -53,7 +53,7 @@ public class AuthController(
         });
         await db.SaveChangesAsync();
 
-        return Ok(new { accessToken, refreshToken, user = new { user.Id, user.FullName, user.Email, role = user.Role.Name } });
+        return Ok(new { accessToken, refreshToken, user = new { user.Id, user.FullName, user.Email, user.Phone, user.AvatarUrl, role = user.Role.Name } });
     }
 
     [HttpGet("google/login")]
@@ -193,7 +193,7 @@ public class AuthController(
         await db.SaveChangesAsync();
 
         var accessToken = jwtService.GenerateAccessToken(user);
-        var userPayload = new { user.Id, user.FullName, user.Email, role = user.Role.Name };
+        var userPayload = new { user.Id, user.FullName, user.Email, user.Phone, user.AvatarUrl, role = user.Role.Name };
         var encodedUser = Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(userPayload, JsonOptions));
 
         return Redirect(

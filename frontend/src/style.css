@@ -54,16 +54,37 @@ body {
   margin: 0;
 }
 
-.login-page .ant-input,
-.login-page .ant-input-affix-wrapper input {
-  background-color: transparent !important;
-  color: #111827;
+.app-shell-header .app-shell-logo {
+  border-radius: 14px;
+  transition: background-color 0.2s;
 }
 
-.login-page .ant-input::selection,
-.login-page .ant-input-affix-wrapper input::selection {
-  background: transparent;
-  color: inherit;
+.app-shell-header .app-shell-logo:hover,
+.app-shell-header .app-shell-profile:hover {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.app-shell-header .app-shell-menu.ant-menu-horizontal > .ant-menu-item,
+.app-shell-header .app-shell-menu.ant-menu-horizontal > .ant-menu-submenu {
+  height: 72px;
+  line-height: 72px;
+  padding-inline: 20px;
+  border-radius: 0;
+}
+
+.app-shell-header .app-shell-menu.ant-menu-dark.ant-menu-horizontal > .ant-menu-item-selected {
+  background-color: #1677ff;
+}
+
+.app-shell-header .app-shell-menu.ant-menu-dark.ant-menu-horizontal > .ant-menu-item:hover,
+.app-shell-header .app-shell-menu.ant-menu-dark.ant-menu-horizontal > .ant-menu-submenu:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.login-page .ant-input,
+.login-page .ant-input-affix-wrapper input {
+  background-color: transparent;
+  color: #111827;
 }
 
 .login-page input:-webkit-autofill,
@@ -72,6 +93,42 @@ body {
   -webkit-text-fill-color: #111827;
   box-shadow: 0 0 0 1000px #fff inset;
   transition: background-color 9999s ease-in-out 0s;
+}
+
+.profile-avatar-upload {
+  position: relative;
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.profile-avatar-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 26px;
+  background: rgba(0, 27, 49, 0.58);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.profile-avatar-upload:hover .profile-avatar-overlay {
+  opacity: 1;
+}
+
+.profile-form-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.profile-muted-placeholder input::placeholder {
+  color: rgba(15, 23, 42, 0.35);
+  font-style: italic;
 }
 
 h1,

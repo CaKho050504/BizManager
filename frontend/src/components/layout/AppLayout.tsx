@@ -1,19 +1,20 @@
 import { useState } from 'react'
 import {
-  Layout, Menu, Avatar, Dropdown, Badge, Modal,
-  Form, Input, Typography, Space, Divider, theme,
+  Layout, Menu, Avatar, Dropdown, Badge,
+  Typography, Space, theme,
   Popover, Button, List, Empty, Tag,
 } from 'antd'
 import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,
   LogoutOutlined, UserOutlined, BellOutlined, DeleteOutlined,
-  EnvironmentOutlined, PhoneOutlined, MailOutlined, SafetyOutlined,
+  EnvironmentOutlined,
   FileTextOutlined, SearchOutlined,
 } from '@ant-design/icons'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
+import { brand } from '../../config/brand'
 
 interface NotificationItem {
   id: string
@@ -32,7 +33,7 @@ interface NotificationResponse {
 }
 
 const { Sider, Header, Content } = Layout
-const { Text, Title } = Typography
+const { Text } = Typography
 
 // ── Navigation config ─────────────────────────────────────────────────────────
 
@@ -80,16 +81,22 @@ export default function AppLayout() {
   const { user, clearAuth } = useAuthStore()
   const { token } = theme.useToken()
   const queryClient = useQueryClient()
-  const [profileOpen, setProfileOpen] = useState(false)
   const [notificationOpen, setNotificationOpen] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
 
   const activeModule  = getActiveModule(pathname)
   const subMenu       = SUB_MENUS[activeModule] ?? []
   const hasSidebar    = subMenu.length > 0
   const SIDEBAR_W     = 200
-  const HEADER_H      = 56
+  const HEADER_H      = 72
 
-  const handleLogout = () => { clearAuth(); navigate('/login') }
+  const handleLogout = () => {
+    clearAuth()
+    localStorage.removeItem('accessToken')
+    localStorage.removeItem('refreshToken')
+    queryClient.removeQueries({ queryKey: ['profile'] })
+    navigate('/login')
+  }
 
   const { data: notifications } = useQuery({
     queryKey: ['notifications'],
@@ -130,6 +137,7 @@ export default function AppLayout() {
     .map(w => w[0])
     .join('')
     .toUpperCase() ?? 'U'
+  const avatarNode = user?.avatarUrl ? undefined : avatarLabel
 
   // When clicking a top-level module
   function handleTopClick(key: string) {
@@ -219,48 +227,55 @@ export default function AppLayout() {
     <Layout style={{ minHeight: '100vh' }}>
 
       {/* ── Top Navbar ───────────────────────────────────────────────────── */}
-      <Header style={{
+      <Header className="app-shell-header" style={{
         position: 'fixed',
         top: 0,
         left: 0,
         right: 0,
         zIndex: 200,
         height: HEADER_H,
-        padding: '0 20px',
+        padding: '0 24px',
         display: 'flex',
         alignItems: 'center',
-        gap: 0,
-        background: '#001529',
+        gap: 12,
+        background: '#001b31',
         borderBottom: '1px solid rgba(255,255,255,0.08)',
       }}>
         {/* Logo */}
         <div
+          className="app-shell-logo"
           onClick={() => navigate('/dashboard')}
+          role="button"
+          aria-label="Về Dashboard"
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
+            justifyContent: 'center',
             cursor: 'pointer',
             userSelect: 'none',
-            marginRight: 32,
+            marginRight: 8,
             flexShrink: 0,
+            height: HEADER_H,
+            width: 164,
           }}
         >
-          <div style={{
-            width: 32, height: 32, borderRadius: 8,
-            background: 'linear-gradient(135deg, #1677ff 0%, #0958d9 100%)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontWeight: 700, color: '#fff', fontSize: 16,
-          }}>
-            B
-          </div>
-          <span style={{ color: '#fff', fontWeight: 700, fontSize: 16, letterSpacing: 0.3 }}>
-            BizManager
-          </span>
+          {!logoFailed ? (
+            <img
+              src={brand.logoSrc}
+              alt={brand.logoAlt}
+              onError={() => setLogoFailed(true)}
+              style={{ display: 'block', height: 58, width: 148, objectFit: 'contain' }}
+            />
+          ) : (
+            <span style={{ color: '#fff', fontSize: 18, fontWeight: 800, letterSpacing: 0.2 }}>
+              {brand.logoAlt}
+            </span>
+          )}
         </div>
 
         {/* Horizontal menu */}
         <Menu
+          className="app-shell-menu"
           theme="dark"
           mode="horizontal"
           selectedKeys={[activeModule]}
@@ -272,11 +287,12 @@ export default function AppLayout() {
             background: 'transparent',
             minWidth: 0,
             lineHeight: `${HEADER_H}px`,
+            height: HEADER_H,
           }}
         />
 
         {/* Right: bell + avatar */}
-        <Space size={12} style={{ flexShrink: 0, marginLeft: 16 }}>
+        <Space size={16} style={{ flexShrink: 0, marginLeft: 18 }}>
           <Popover
             trigger="click"
             placement="bottomRight"
@@ -286,9 +302,10 @@ export default function AppLayout() {
           >
             <Badge count={notifications?.unread ?? 0} size="small">
               <div style={{
-                width: 36, height: 36, borderRadius: '50%',
+                width: 40, height: 40, borderRadius: '50%',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 cursor: 'pointer', fontSize: 18, color: 'rgba(255,255,255,0.65)',
+                background: 'rgba(255,255,255,0.05)',
                 transition: 'color 0.2s',
               }}
                 onMouseEnter={e => (e.currentTarget.style.color = '#fff')}
@@ -304,16 +321,27 @@ export default function AppLayout() {
             arrow
             menu={{
               items: [
-                { key: 'profile', icon: <UserOutlined />, label: 'Trang cá nhân', onClick: () => setProfileOpen(true) },
+                { key: 'profile', icon: <UserOutlined />, label: 'Trang ca nhan', onClick: () => navigate('/profile') },
                 { type: 'divider' },
                 { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true, onClick: handleLogout },
               ],
             }}
           >
-            <Space style={{ cursor: 'pointer' }}>
-              <Avatar style={{ background: '#1677ff' }} size={34}>{avatarLabel}</Avatar>
-              <div style={{ lineHeight: 1.3, display: 'flex', flexDirection: 'column' }}>
-                <Text style={{ fontSize: 13, color: '#fff', fontWeight: 600 }}>{user?.fullName}</Text>
+            <Space
+              className="app-shell-profile"
+              size={10}
+              style={{
+                cursor: 'pointer',
+                minWidth: 172,
+                maxWidth: 260,
+                padding: '8px 12px',
+                borderRadius: 12,
+                background: 'rgba(255,255,255,0.06)',
+              }}
+            >
+              <Avatar src={user?.avatarUrl} style={{ background: '#1677ff', flexShrink: 0 }} size={40}>{avatarNode}</Avatar>
+              <div style={{ lineHeight: 1.25, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                <Text ellipsis style={{ fontSize: 13, color: '#fff', fontWeight: 700, maxWidth: 190 }}>{user?.fullName}</Text>
                 <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>{user?.role}</Text>
               </div>
             </Space>
@@ -374,41 +402,6 @@ export default function AppLayout() {
         </Content>
       </Layout>
 
-      {/* ── Profile Modal ─────────────────────────────────────────────────── */}
-      <Modal
-        open={profileOpen}
-        onCancel={() => setProfileOpen(false)}
-        footer={null}
-        title="Trang cá nhân"
-        width={460}
-      >
-        <div style={{ textAlign: 'center', padding: '20px 0 16px' }}>
-          <Avatar size={72} style={{ background: '#1677ff', fontSize: 28 }}>{avatarLabel}</Avatar>
-          <Title level={4} style={{ margin: '12px 0 2px' }}>{user?.fullName}</Title>
-          <Text type="secondary">{user?.role}</Text>
-        </div>
-
-        <Divider style={{ margin: '12px 0' }} />
-
-        <Form layout="vertical" style={{ padding: '0 8px' }}>
-          <Form.Item label="Họ và tên">
-            <Input prefix={<UserOutlined style={{ color: token.colorTextTertiary }} />}
-              value={user?.fullName ?? ''} readOnly variant="filled" />
-          </Form.Item>
-          <Form.Item label="Email">
-            <Input prefix={<MailOutlined style={{ color: token.colorTextTertiary }} />}
-              value={user?.email ?? ''} readOnly variant="filled" />
-          </Form.Item>
-          <Form.Item label="Số điện thoại">
-            <Input prefix={<PhoneOutlined style={{ color: token.colorTextTertiary }} />}
-              placeholder="Chưa cập nhật" readOnly variant="filled" />
-          </Form.Item>
-          <Form.Item label="Vai trò" style={{ marginBottom: 0 }}>
-            <Input prefix={<SafetyOutlined style={{ color: token.colorTextTertiary }} />}
-              value={user?.role ?? ''} readOnly variant="filled" />
-          </Form.Item>
-        </Form>
-      </Modal>
     </Layout>
   )
 }

@@ -1,4 +1,5 @@
 import { App, Card, Spin } from 'antd'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
@@ -8,6 +9,7 @@ interface GoogleUserPayload {
   fullName: string
   email: string
   role: string
+  avatarUrl?: string | null
 }
 
 function decodeBase64Url(value: string) {
@@ -24,6 +26,7 @@ function decodeBase64Url(value: string) {
 export default function GoogleCallbackPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const setAuth = useAuthStore((s) => s.setAuth)
   const { message } = App.useApp()
 
@@ -47,6 +50,7 @@ export default function GoogleCallbackPage() {
 
     try {
       const user = JSON.parse(decodeBase64Url(encodedUser)) as GoogleUserPayload
+      queryClient.removeQueries({ queryKey: ['profile'] })
       setAuth(user, accessToken, refreshToken)
       localStorage.setItem('accessToken', accessToken)
       localStorage.setItem('refreshToken', refreshToken)
@@ -55,7 +59,7 @@ export default function GoogleCallbackPage() {
       message.error('Không đọc được dữ liệu đăng nhập Google')
       navigate('/login', { replace: true })
     }
-  }, [navigate, params, setAuth])
+  }, [navigate, params, queryClient, setAuth])
 
   return (
     <div
