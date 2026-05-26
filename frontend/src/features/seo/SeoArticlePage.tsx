@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  App, Button, Card, Descriptions, Divider, Drawer, Form, Image, Input,
+  App, Button, Card, DatePicker, Descriptions, Divider, Drawer, Form, Image, Input,
   InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography, Upload,
 } from 'antd'
 import PageHeader from '../../components/common/PageHeader'
@@ -10,6 +10,7 @@ import {
   PlusCircleOutlined, PlusOutlined, RobotOutlined, SearchOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import dayjs from 'dayjs'
 import api from '../../lib/axios'
 
 type ArticleStatus = 'Draft' | 'Review' | 'Published' | 'Archived'
@@ -428,16 +429,23 @@ export default function SeoArticlePage() {
             onChange={value => { setFilterAiGenerated(value); setPage(1) }}
             style={{ width: 130 }}
           />
-          <Input
-            type="date"
-            value={createdFrom}
-            onChange={e => { setCreatedFrom(e.target.value || undefined); setPage(1) }}
+          <Text type="secondary">Ngày tạo</Text>
+          <DatePicker
+            allowClear
+            format="DD/MM/YYYY"
+            placeholder="Từ ngày"
+            value={createdFrom ? dayjs(createdFrom) : null}
+            maxDate={createdTo ? dayjs(createdTo) : undefined}
+            onChange={value => { setCreatedFrom(value?.format('YYYY-MM-DD')); setPage(1) }}
             style={{ width: 150 }}
           />
-          <Input
-            type="date"
-            value={createdTo}
-            onChange={e => { setCreatedTo(e.target.value || undefined); setPage(1) }}
+          <DatePicker
+            allowClear
+            format="DD/MM/YYYY"
+            placeholder="Đến ngày"
+            value={createdTo ? dayjs(createdTo) : null}
+            minDate={createdFrom ? dayjs(createdFrom) : undefined}
+            onChange={value => { setCreatedTo(value?.format('YYYY-MM-DD')); setPage(1) }}
             style={{ width: 150 }}
           />
           <InputNumber

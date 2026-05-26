@@ -84,7 +84,7 @@ public class AuthController(
     [HttpGet("google/callback")]
     public async Task<IActionResult> GoogleCallback([FromQuery] string? code, [FromQuery] string? error)
     {
-        var frontendCallbackUrl = configuration["Authentication:Google:FrontendCallbackUrl"] ?? "http://localhost:5174/auth/google/callback";
+        var frontendCallbackUrl = configuration["Authentication:Google:FrontendCallbackUrl"] ?? "http://localhost:5173/auth/google/callback";
 
         if (!string.IsNullOrWhiteSpace(error))
         {
