@@ -42,6 +42,7 @@ builder.Services.AddAuthorization();
 // DI
 builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddScoped<IAiService, GptService>();
+builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 
 // CORS
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
