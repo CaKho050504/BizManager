@@ -54,6 +54,26 @@ body {
   margin: 0;
 }
 
+.login-page .ant-input,
+.login-page .ant-input-affix-wrapper input {
+  background-color: transparent !important;
+  color: #111827;
+}
+
+.login-page .ant-input::selection,
+.login-page .ant-input-affix-wrapper input::selection {
+  background: transparent;
+  color: inherit;
+}
+
+.login-page input:-webkit-autofill,
+.login-page input:-webkit-autofill:hover,
+.login-page input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #111827;
+  box-shadow: 0 0 0 1000px #fff inset;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 h1,
 h2 {
   font-family: var(--heading);

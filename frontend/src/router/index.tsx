@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import AppLayout from '../components/layout/AppLayout'
 import LoginPage from '../features/auth/LoginPage'
+import GoogleCallbackPage from '../features/auth/GoogleCallbackPage'
 import DashboardPage from '../features/dashboard/DashboardPage'
 import CustomerListPage from '../features/customer/CustomerListPage'
 import SeoKeywordPage from '../features/seo/SeoKeywordPage'
@@ -16,6 +17,7 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
+  { path: '/auth/google/callback', element: <GoogleCallbackPage /> },
   {
     path: '/',
     element: <PrivateRoute><AppLayout /></PrivateRoute>,
