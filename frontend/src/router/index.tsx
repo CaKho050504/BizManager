@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import AppLayout from '../components/layout/AppLayout'
 import LoginPage from '../features/auth/LoginPage'
+import DashboardPage from '../features/dashboard/DashboardPage'
 import CustomerListPage from '../features/customer/CustomerListPage'
 import SeoKeywordPage from '../features/seo/SeoKeywordPage'
 import SeoArticlePage from '../features/seo/SeoArticlePage'
@@ -19,7 +20,8 @@ export const router = createBrowserRouter([
     path: '/',
     element: <PrivateRoute><AppLayout /></PrivateRoute>,
     children: [
-      { index: true, element: <Navigate to="/customers" replace /> },
+      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { path: 'dashboard', element: <DashboardPage /> },
       { path: 'customers', element: <CustomerListPage /> },
       { path: 'seo/keywords', element: <SeoKeywordPage /> },
       { path: 'seo/articles', element: <SeoArticlePage /> },

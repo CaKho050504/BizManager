@@ -19,7 +19,7 @@ export default function SeoKeywordPage() {
     },
     {
       title: '', key: 'action',
-      render: (_: unknown, row: { id: string }) => (
+      render: () => (
         <Space>
           <Button size="small" icon={<ThunderboltOutlined />} type="primary">Sinh bài AI</Button>
           <Button size="small">Sửa</Button>
