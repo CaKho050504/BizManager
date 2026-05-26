@@ -287,8 +287,7 @@ public class SeoArticleController(AppDbContext db, IAiService aiService) : Contr
         await using var stream = System.IO.File.Create(path);
         await file.CopyToAsync(stream, ct);
 
-        var relativeUrl = $"/uploads/seo/{fileName}";
-        var url = $"{Request.Scheme}://{Request.Host}{relativeUrl}";
+        var url = $"/uploads/seo/{fileName}";
         return Ok(new { url, fileName = file.FileName, file.ContentType, file.Length });
     }
 

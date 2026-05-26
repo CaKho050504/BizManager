@@ -541,9 +541,11 @@ export default function SeoArticlePage() {
           <Form.Item name="metaKeywords" label="Meta keywords">
             <Input />
           </Form.Item>
-          <Form.Item name="featuredImageUrl" label="Ảnh/video đại diện">
+          <Form.Item label="Ảnh/video đại diện">
             <Space.Compact style={{ width: '100%' }}>
-              <Input placeholder="Dán URL ảnh/video hoặc tải file từ máy" />
+              <Form.Item name="featuredImageUrl" noStyle>
+                <Input placeholder="Dán URL ảnh/video hoặc tải file từ máy" />
+              </Form.Item>
               <Upload
                 accept="image/*,video/*"
                 showUploadList={false}
