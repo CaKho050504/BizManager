@@ -78,7 +78,7 @@ const STATUS_DEFS = [
   { value: 'Potential', label: 'Tiềm năng',    color: 'blue',   borderColor: '#1890ff', desc: 'Khách hàng mới tiếp cận' },
   { value: 'Active',    label: 'Đang hợp tác', color: 'green',  borderColor: '#52c41a', desc: 'Có hợp đồng đang hiệu lực' },
   { value: 'Inactive',  label: 'Tạm ngưng',    color: 'orange', borderColor: '#fa8c16', desc: 'Ngưng giao dịch tạm thời' },
-  { value: 'Lost',      label: 'Đã mất',       color: 'red',    borderColor: '#ff4d4f', desc: 'Thất bại, ngưng hợp tác' },
+  { value: 'Lost',      label: 'Đã hủy hợp tác', color: 'red',    borderColor: '#ff4d4f', desc: 'Thất bại, ngưng hợp tác' },
 ]
 
 const SOURCE_OPTIONS = [

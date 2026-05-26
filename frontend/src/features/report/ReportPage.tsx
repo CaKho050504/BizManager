@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
-  Button, Card, Col, Form, Input, Modal, Row, Select,
-  Spin, Statistic, Table, Tabs, Tag, Typography, Alert, Checkbox,
+  Button, Card, Col, DatePicker, Form, InputNumber, Modal, Row, Select,
+  Spin, Statistic, Table, Tabs, Tag, Typography, Alert, Checkbox, TimePicker, Switch,
 } from 'antd'
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
@@ -15,6 +15,7 @@ import {
 import PageHeader from '../../components/common/PageHeader'
 import api from '../../lib/axios'
 import { fmtVnd } from '../../lib/format'
+import dayjs from 'dayjs'
 
 const { Text } = Typography
 
@@ -398,12 +399,56 @@ const SECTION_OPTIONS = [
   { label: 'SEO', value: 'seo' },
 ]
 
+const PERIOD_OPTIONS = [
+  { label: 'Theo năm', value: 'year' },
+  { label: 'Theo tháng', value: 'month' },
+  { label: 'Theo ngày', value: 'day' },
+  { label: 'Theo giờ', value: 'hour' },
+]
+
+const FREQUENCY_OPTIONS = [
+  { label: 'Hàng ngày', value: 'daily' },
+  { label: 'Hàng tháng', value: 'monthly' },
+  { label: 'Hàng năm', value: 'yearly' },
+]
+
+function normalizeEmails(values?: string[]) {
+  return Array.from(new Set(
+    (values ?? [])
+      .flatMap(value => value.split(/[;,\n\r\s]+/))
+      .map(value => value.trim().replace(/[;,]+$/g, ''))
+      .filter(Boolean)
+  ))
+}
+
 function SendReportModal({ open, year, onClose }: { open: boolean; year: number; onClose: () => void }) {
   const [form] = Form.useForm()
+  const [scheduleForm] = Form.useForm()
+  const periodType = Form.useWatch('periodType', form) ?? 'year'
+  const frequency = Form.useWatch('frequency', scheduleForm) ?? 'monthly'
 
   const mutation = useMutation({
-    mutationFn: (values: { email: string; sections: string[] }) =>
-      api.post('/reports/send-email', { email: values.email, year, sections: values.sections }).then(r => r.data),
+    mutationFn: (values: {
+      emails: string[]
+      sections: string[]
+      periodType: string
+      reportDate?: dayjs.Dayjs
+      reportHour?: dayjs.Dayjs
+      includePdf?: boolean
+    }) => {
+      const reportDate = values.reportDate ?? dayjs()
+      const reportHour = values.reportHour ?? dayjs()
+      return api.post('/reports/send-email', {
+        emails: values.emails,
+        year: reportDate.year(),
+        month: reportDate.month() + 1,
+        day: reportDate.date(),
+        hour: reportHour.hour(),
+        periodType: values.periodType,
+        sections: values.sections,
+        includePdf: values.includePdf,
+      }).then(r => r.data)
+    },
     onSuccess: (res) => {
       Modal.success({ content: res.message ?? 'Báo cáo đã được gửi thành công!' })
       form.resetFields()
@@ -414,41 +459,214 @@ function SendReportModal({ open, year, onClose }: { open: boolean; year: number;
     },
   })
 
+  const scheduleMutation = useMutation({
+    mutationFn: (values: {
+      enabled?: boolean
+      emails: string[]
+      frequency: string
+      sendTime?: dayjs.Dayjs
+      dayOfMonth?: number
+      month?: number
+      sections: string[]
+      includePdf?: boolean
+    }) => api.post('/reports/email-schedule', {
+      enabled: values.enabled,
+      emails: values.emails,
+      frequency: values.frequency,
+      sendTime: (values.sendTime ?? dayjs().hour(8).minute(0)).format('HH:mm'),
+      dayOfMonth: values.dayOfMonth,
+      month: values.month,
+      sections: values.sections,
+      includePdf: values.includePdf,
+    }).then(r => r.data),
+    onSuccess: (res) => {
+      Modal.success({ content: res.message ?? 'Đã lưu cấu hình gửi tự động' })
+    },
+    onError: (err: { response?: { data?: { message?: string } } }) => {
+      Modal.error({ content: err?.response?.data?.message ?? 'Lưu cấu hình tự động thất bại.' })
+    },
+  })
+
+  const renderPeriodPicker = () => {
+    if (periodType === 'year') return <DatePicker picker="year" format="YYYY" style={{ width: '100%' }} />
+    if (periodType === 'month') return <DatePicker picker="month" format="MM/YYYY" style={{ width: '100%' }} />
+    return <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+  }
+
   return (
     <Modal
       open={open}
       onCancel={onClose}
       title={<><MailOutlined style={{ marginRight: 8, color: '#1677ff' }} />Gửi báo cáo qua email</>}
-      onOk={() => form.submit()}
-      okText="Gửi ngay"
-      okButtonProps={{ loading: mutation.isPending, icon: <SendOutlined /> }}
-      cancelText="Hủy"
-      width={460}
+      footer={null}
+      width={720}
       destroyOnClose
     >
-      <Form
-        form={form}
-        layout="vertical"
-        initialValues={{ sections: ['overview', 'customers', 'contracts', 'seo'] }}
-        onFinish={values => mutation.mutate(values)}
-        style={{ marginTop: 16 }}
-      >
-        <Form.Item
-          label="Địa chỉ email nhận báo cáo"
-          name="email"
-          rules={[
-            { required: true, message: 'Vui lòng nhập email' },
-            { type: 'email', message: 'Email không hợp lệ' },
-          ]}
-        >
-          <Input prefix={<MailOutlined />} placeholder="example@gmail.com" />
-        </Form.Item>
+      <Tabs
+        items={[
+          {
+            key: 'send',
+            label: 'Gửi ngay',
+            children: (
+              <Form
+                form={form}
+                layout="vertical"
+                initialValues={{
+                  emails: [],
+                  sections: ['overview', 'customers', 'contracts', 'seo'],
+                  periodType: 'year',
+                  reportDate: dayjs().year(year),
+                  reportHour: dayjs().minute(0),
+                  includePdf: true,
+                }}
+                onFinish={values => mutation.mutate(values)}
+              >
+                <Alert
+                  type="info"
+                  showIcon
+                  message="Có thể nhập nhiều email, phân tách bằng dấu phẩy, dấu chấm phẩy hoặc xuống dòng."
+                  style={{ marginBottom: 16 }}
+                />
+                <Form.Item
+                  label="Email nhận báo cáo"
+                  name="emails"
+                  rules={[{ required: true, message: 'Vui lòng nhập ít nhất 1 email' }]}
+                >
+                  <Select
+                    mode="tags"
+                    tokenSeparators={[',', ';', ' ', '\n']}
+                    open={false}
+                    placeholder="Nhập email rồi nhấn Enter hoặc dấu phẩy"
+                    onChange={value => form.setFieldValue('emails', normalizeEmails(value))}
+                    style={{ width: '100%' }}
+                  />
+                </Form.Item>
 
-        <Form.Item label={`Nội dung báo cáo — Năm ${year}`} name="sections"
-          rules={[{ required: true, message: 'Chọn ít nhất 1 phần' }]}>
-          <Checkbox.Group options={SECTION_OPTIONS} style={{ display: 'flex', flexDirection: 'column', gap: 8 }} />
-        </Form.Item>
-      </Form>
+                <Row gutter={12}>
+                  <Col span={8}>
+                    <Form.Item label="Kỳ báo cáo" name="periodType">
+                      <Select options={PERIOD_OPTIONS} />
+                    </Form.Item>
+                  </Col>
+                  <Col span={periodType === 'hour' ? 8 : 16}>
+                    <Form.Item label="Mốc thời gian" name="reportDate">
+                      {renderPeriodPicker()}
+                    </Form.Item>
+                  </Col>
+                  {periodType === 'hour' && (
+                    <Col span={8}>
+                      <Form.Item label="Giờ báo cáo" name="reportHour">
+                        <TimePicker format="HH:mm" style={{ width: '100%' }} />
+                      </Form.Item>
+                    </Col>
+                  )}
+                </Row>
+
+                <Form.Item label="Nội dung báo cáo" name="sections"
+                  rules={[{ required: true, message: 'Chọn ít nhất 1 phần' }]}>
+                  <Checkbox.Group options={SECTION_OPTIONS} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }} />
+                </Form.Item>
+
+                <Form.Item name="includePdf" valuePropName="checked">
+                  <Checkbox>Đính kèm file PDF</Checkbox>
+                </Form.Item>
+
+                <Row justify="end" gutter={8}>
+                  <Col><Button onClick={onClose}>Hủy</Button></Col>
+                  <Col>
+                    <Button type="primary" icon={<SendOutlined />} loading={mutation.isPending} onClick={() => form.submit()}>
+                      Gửi báo cáo
+                    </Button>
+                  </Col>
+                </Row>
+              </Form>
+            ),
+          },
+          {
+            key: 'auto',
+            label: 'Gửi tự động',
+            children: (
+              <Form
+                form={scheduleForm}
+                layout="vertical"
+                initialValues={{
+                  enabled: true,
+                  emails: [],
+                  frequency: 'monthly',
+                  sendTime: dayjs().hour(8).minute(0),
+                  dayOfMonth: 1,
+                  month: 1,
+                  sections: ['overview', 'customers', 'contracts', 'seo'],
+                  includePdf: true,
+                }}
+                onFinish={values => scheduleMutation.mutate(values)}
+              >
+                <Form.Item name="enabled" valuePropName="checked" label="Trạng thái">
+                  <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
+                </Form.Item>
+
+                <Form.Item
+                  label="Email đăng ký nhận tự động"
+                  name="emails"
+                  rules={[{ required: true, message: 'Vui lòng nhập ít nhất 1 email' }]}
+                >
+                  <Select
+                    mode="tags"
+                    tokenSeparators={[',', ';', ' ', '\n']}
+                    open={false}
+                    placeholder="Nhập email rồi nhấn Enter hoặc dấu phẩy"
+                    onChange={value => scheduleForm.setFieldValue('emails', normalizeEmails(value))}
+                    style={{ width: '100%' }}
+                  />
+                </Form.Item>
+
+                <Row gutter={12}>
+                  <Col span={8}>
+                    <Form.Item label="Tần suất" name="frequency">
+                      <Select options={FREQUENCY_OPTIONS} />
+                    </Form.Item>
+                  </Col>
+                  <Col span={8}>
+                    <Form.Item label="Giờ gửi" name="sendTime">
+                      <TimePicker format="HH:mm" style={{ width: '100%' }} />
+                    </Form.Item>
+                  </Col>
+                  {frequency !== 'daily' && (
+                    <Col span={8}>
+                      <Form.Item label="Ngày gửi" name="dayOfMonth">
+                        <InputNumber min={1} max={31} style={{ width: '100%' }} />
+                      </Form.Item>
+                    </Col>
+                  )}
+                  {frequency === 'yearly' && (
+                    <Col span={8}>
+                      <Form.Item label="Tháng gửi" name="month">
+                        <InputNumber min={1} max={12} style={{ width: '100%' }} />
+                      </Form.Item>
+                    </Col>
+                  )}
+                </Row>
+
+                <Form.Item label="Nội dung tự động" name="sections">
+                  <Checkbox.Group options={SECTION_OPTIONS} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }} />
+                </Form.Item>
+
+                <Form.Item name="includePdf" valuePropName="checked">
+                  <Checkbox>Gửi kèm file PDF</Checkbox>
+                </Form.Item>
+
+                <Alert type="warning" showIcon message="Cấu hình tự động đã được lưu để backend dùng cho tác vụ gửi định kỳ." style={{ marginBottom: 16 }} />
+
+                <Row justify="end">
+                  <Button type="primary" loading={scheduleMutation.isPending} onClick={() => scheduleForm.submit()}>
+                    Lưu cấu hình
+                  </Button>
+                </Row>
+              </Form>
+            ),
+          },
+        ]}
+      />
     </Modal>
   )
 }

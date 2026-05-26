@@ -26,6 +26,8 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
         [FromQuery] DateTime? createdTo,
         [FromQuery] int? minWords,
         [FromQuery] int? maxWords,
+        [FromQuery] string? sortBy,
+        [FromQuery] string? sortDir,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
@@ -70,9 +72,16 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
         if (maxWords.HasValue)
             q = q.Where(a => a.WordCount <= maxWords.Value);
 
+        var descending = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        q = sortBy?.ToLowerInvariant() switch
+        {
+            "title" => descending ? q.OrderByDescending(a => a.Title) : q.OrderBy(a => a.Title),
+            "createdat" or "created" or null or "" => descending ? q.OrderByDescending(a => a.CreatedAt) : q.OrderBy(a => a.CreatedAt),
+            _ => q.OrderByDescending(a => a.CreatedAt),
+        };
+
         var total = await q.CountAsync();
         var items = await q
-            .OrderByDescending(a => a.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(a => new

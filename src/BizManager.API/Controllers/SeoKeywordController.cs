@@ -23,6 +23,8 @@ public class SeoKeywordController(AppDbContext db) : ControllerBase
         [FromQuery] int? maxDifficulty,
         [FromQuery] int? minRanking,
         [FromQuery] int? maxRanking,
+        [FromQuery] string? sortBy,
+        [FromQuery] string? sortDir,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
@@ -52,9 +54,16 @@ public class SeoKeywordController(AppDbContext db) : ControllerBase
         if (maxRanking.HasValue)
             q = q.Where(k => k.CurrentRanking <= maxRanking);
 
+        var descending = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        q = sortBy?.ToLowerInvariant() switch
+        {
+            "keyword" => descending ? q.OrderByDescending(k => k.Keyword) : q.OrderBy(k => k.Keyword),
+            "createdat" or "created" or null or "" => descending ? q.OrderByDescending(k => k.CreatedAt) : q.OrderBy(k => k.CreatedAt),
+            _ => q.OrderByDescending(k => k.CreatedAt),
+        };
+
         var total = await q.CountAsync();
         var items = await q
-            .OrderByDescending(k => k.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(k => new

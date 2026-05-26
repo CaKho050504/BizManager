@@ -1,12 +1,13 @@
 using BizManager.Application.Common.Interfaces;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 
 namespace BizManager.Infrastructure.Services.AI;
 
-public class OpenRouterService(IConfiguration config, IHttpClientFactory httpClientFactory) : IAiService
+public class OpenRouterService(IConfiguration config, IHttpClientFactory httpClientFactory, ILogger<OpenRouterService> logger) : IAiService
 {
     private readonly string _apiKey = config["OpenRouter:ApiKey"]
         ?? throw new InvalidOperationException("OpenRouter:ApiKey chưa được cấu hình.");
@@ -41,7 +42,7 @@ public class OpenRouterService(IConfiguration config, IHttpClientFactory httpCli
         {
             Content = JsonContent.Create(new OpenRouterChatRequest(
                 _model,
-                [new OpenRouterMessage("user", prompt)],
+                [new OpenRouterMessage("user", prompt, null)],
                 _maxTokens,
                 0.7
             ))
@@ -51,12 +52,12 @@ public class OpenRouterService(IConfiguration config, IHttpClientFactory httpCli
         request.Headers.TryAddWithoutValidation("HTTP-Referer", "http://localhost:5173");
         request.Headers.TryAddWithoutValidation("X-Title", "BizManager");
 
-        OpenRouterChatResponse? result;
         HttpResponseMessage response;
+        string rawBody;
         try
         {
             response = await http.SendAsync(request, ct);
-            result = await response.Content.ReadFromJsonAsync<OpenRouterChatResponse>(cancellationToken: ct);
+            rawBody  = await response.Content.ReadAsStringAsync(ct);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -65,14 +66,31 @@ public class OpenRouterService(IConfiguration config, IHttpClientFactory httpCli
 
         using (response)
         {
+            OpenRouterChatResponse? result;
+            try { result = System.Text.Json.JsonSerializer.Deserialize<OpenRouterChatResponse>(rawBody); }
+            catch { result = null; }
+
             if (!response.IsSuccessStatusCode)
             {
                 var error = result?.Error?.Message ?? response.ReasonPhrase ?? "OpenRouter request failed";
+                logger.LogError("OpenRouter HTTP {Status}: {Error}\nBody: {Body}", (int)response.StatusCode, error, rawBody);
                 throw new InvalidOperationException($"OpenRouter lỗi ({(int)response.StatusCode}): {error}");
             }
 
-            return result?.Choices?.FirstOrDefault()?.Message?.Content?.Trim()
-                ?? throw new InvalidOperationException("OpenRouter không trả về nội dung.");
+            var msg = result?.Choices?.FirstOrDefault()?.Message;
+
+            // Reasoning models put the final answer in `reasoning` when `content` is empty
+            var text = msg?.Content?.Trim();
+            if (string.IsNullOrWhiteSpace(text))
+                text = msg?.Reasoning?.Trim();
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                logger.LogError("OpenRouter returned empty content. Raw: {Body}", rawBody);
+                throw new InvalidOperationException("OpenRouter không trả về nội dung. Vui lòng thử lại.");
+            }
+
+            return text;
         }
     }
 
@@ -84,8 +102,9 @@ public class OpenRouterService(IConfiguration config, IHttpClientFactory httpCli
     );
 
     private sealed record OpenRouterMessage(
-        [property: JsonPropertyName("role")] string Role,
-        [property: JsonPropertyName("content")] string Content
+        [property: JsonPropertyName("role")]      string  Role,
+        [property: JsonPropertyName("content")]   string? Content,
+        [property: JsonPropertyName("reasoning")] string? Reasoning
     );
 
     private sealed record OpenRouterChatResponse(

@@ -8,7 +8,10 @@ namespace BizManager.Infrastructure.Services;
 
 public class SmtpEmailService(IConfiguration config, ILogger<SmtpEmailService> logger) : IEmailService
 {
-    public async Task SendAsync(string to, string subject, string htmlBody)
+    public Task SendAsync(string to, string subject, string htmlBody)
+        => SendAsync(to, subject, htmlBody, []);
+
+    public async Task SendAsync(string to, string subject, string htmlBody, IReadOnlyList<EmailAttachment> attachments)
     {
         var host     = config["Email:Host"]     ?? throw new InvalidOperationException("Email:Host not configured");
         var port     = int.Parse(config["Email:Port"] ?? "587");
@@ -32,6 +35,12 @@ public class SmtpEmailService(IConfiguration config, ILogger<SmtpEmailService> l
             IsBodyHtml = true,
         };
         mail.To.Add(to);
+
+        foreach (var attachment in attachments)
+        {
+            var stream = new MemoryStream(attachment.Content);
+            mail.Attachments.Add(new Attachment(stream, attachment.FileName, attachment.ContentType));
+        }
 
         try
         {

@@ -1,5 +1,6 @@
 using System.Text;
 using BizManager.API.Middleware;
+using BizManager.API.Services;
 using BizManager.Application.Common.Interfaces;
 using BizManager.Infrastructure.Data;
 using BizManager.Infrastructure.Services;
@@ -7,6 +8,7 @@ using BizManager.Infrastructure.Services.AI;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using QuestPDF.Infrastructure;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -43,6 +45,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddScoped<IAiService, OpenRouterService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
+builder.Services.AddHostedService<ReportEmailSchedulerService>();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient("OpenRouter", client =>
 {
@@ -86,6 +89,8 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
+
+QuestPDF.Settings.License = LicenseType.Community;
 
 app.MapControllers();
 Console.WriteLine("[Startup] App is ready at http://localhost:5013");

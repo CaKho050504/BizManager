@@ -4,6 +4,11 @@ using BizManager.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace BizManager.API.Controllers;
 
@@ -251,34 +256,43 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     [HttpPost("send-email")]
     public async Task<IActionResult> SendReportEmail([FromBody] SendReportEmailDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.Email))
+        var emails = NormalizeEmails(dto);
+        if (emails.Count == 0)
             return BadRequest("Email không được để trống");
 
-        var year = dto.Year > 0 ? dto.Year : DateTime.UtcNow.Year;
-        var yearStart = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var yearEnd   = yearStart.AddYears(1);
-
+        var period = ResolveReportPeriod(dto);
         var sections = new List<string>();
+        var selectedSections = NormalizeSections(dto.Sections);
 
-        foreach (var section in dto.Sections ?? ["overview"])
+        foreach (var section in selectedSections)
         {
             sections.Add(section.ToLower() switch
             {
-                "overview"  => await BuildOverviewHtml(year, yearStart, yearEnd),
-                "customers" => await BuildCustomersHtml(year, yearStart, yearEnd),
-                "contracts" => await BuildContractsHtml(year, yearStart, yearEnd),
-                "seo"       => await BuildSeoHtml(year),
+                "overview"  => await BuildOverviewHtml(period),
+                "customers" => await BuildCustomersHtml(period),
+                "contracts" => await BuildContractsHtml(period),
+                "seo"       => await BuildSeoHtml(period),
                 _           => string.Empty,
             });
         }
 
-        var html = BuildEmailHtml(year, sections);
-        var subject = $"[BizManager] Báo cáo thống kê năm {year}";
+        var html = BuildEmailHtml(period, sections);
+        var subject = $"[BizManager] Báo cáo thống kê {period.Label.ToLowerInvariant()}";
+        var attachments = new List<EmailAttachment>();
+        if (dto.IncludePdf)
+        {
+            attachments.Add(new EmailAttachment(
+                $"bizmanager-report-{DateTime.UtcNow:yyyyMMdd-HHmm}.pdf",
+                "application/pdf",
+                BuildReportPdf(period, sections)));
+        }
 
         try
         {
-            await emailService.SendAsync(dto.Email.Trim(), subject, html);
-            return Ok(new { message = $"Báo cáo đã được gửi đến {dto.Email}" });
+            foreach (var email in emails)
+                await emailService.SendAsync(email, subject, html, attachments);
+
+            return Ok(new { message = $"Báo cáo đã được gửi đến {string.Join(", ", emails)}" });
         }
         catch (Exception ex)
         {
@@ -286,9 +300,75 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
         }
     }
 
+    [HttpGet("email-schedule")]
+    public async Task<IActionResult> GetEmailSchedule()
+    {
+        var setting = await db.SystemSettings.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Key == "Reports.EmailSchedule");
+
+        if (setting == null || string.IsNullOrWhiteSpace(setting.Value))
+        {
+            return Ok(new
+            {
+                enabled = false,
+                emails = Array.Empty<string>(),
+                frequency = "monthly",
+                sendTime = "08:00",
+                dayOfMonth = 1,
+                month = 1,
+                sections = new[] { "overview", "customers", "contracts", "seo" },
+                includePdf = true,
+            });
+        }
+
+        return Content(setting.Value, "application/json");
+    }
+
+    [HttpPost("email-schedule")]
+    public async Task<IActionResult> SaveEmailSchedule([FromBody] ReportEmailScheduleDto dto)
+    {
+        var emails = NormalizeEmails(new SendReportEmailDto { Emails = dto.Emails });
+        if (dto.Enabled && emails.Count == 0)
+            return BadRequest(new { message = "Cần ít nhất 1 email nhận báo cáo tự động" });
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            dto.Enabled,
+            Emails = emails,
+            Frequency = string.IsNullOrWhiteSpace(dto.Frequency) ? "monthly" : dto.Frequency,
+            SendTime = string.IsNullOrWhiteSpace(dto.SendTime) ? "08:00" : dto.SendTime,
+            DayOfMonth = Math.Clamp(dto.DayOfMonth ?? 1, 1, 31),
+            Month = Math.Clamp(dto.Month ?? 1, 1, 12),
+            Sections = NormalizeSections(dto.Sections),
+            dto.IncludePdf,
+        });
+
+        var setting = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == "Reports.EmailSchedule");
+        if (setting == null)
+        {
+            db.SystemSettings.Add(new BizManager.Domain.Entities.SystemSetting
+            {
+                Key = "Reports.EmailSchedule",
+                Value = payload,
+                Group = "Reports",
+                Description = "Cấu hình gửi báo cáo email tự động",
+                CreatedBy = User.Identity?.Name ?? "system",
+            });
+        }
+        else
+        {
+            setting.Value = payload;
+            setting.ModifiedAt = DateTime.UtcNow;
+            setting.ModifiedBy = User.Identity?.Name ?? "system";
+        }
+
+        await db.SaveChangesAsync();
+        return Ok(new { message = "Đã lưu cấu hình gửi báo cáo tự động" });
+    }
+
     // ── Email HTML builders ───────────────────────────────────────────────────
 
-    private static string BuildEmailHtml(int year, List<string> sections)
+    private static string BuildEmailHtml(ReportPeriod period, List<string> sections)
     {
         var body = string.Join("", sections);
         return $$"""
@@ -324,8 +404,8 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             <body>
               <div class="container">
                 <div class="header">
-                  <h1>Báo cáo & Thống kê — Năm {{year}}</h1>
-                  <p>Được tạo tự động bởi BizManager · {{DateTime.Now:dd/MM/yyyy HH:mm}}</p>
+                  <h1>Báo cáo & Thống kê</h1>
+                  <p>{{period.Label}} · {{period.RangeText}} · Tạo lúc {{DateTime.Now:dd/MM/yyyy HH:mm}}</p>
                 </div>
                 <div class="content">
                   {{body}}
@@ -337,27 +417,27 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             """;
     }
 
-    private async Task<string> BuildOverviewHtml(int year, DateTime yearStart, DateTime yearEnd)
+    private async Task<string> BuildOverviewHtml(ReportPeriod period)
     {
         var totalCustomers  = await db.Customers.CountAsync();
         var activeCustomers = await db.Customers.CountAsync(c => c.Status == CustomerStatus.Active);
-        var newCustomers    = await db.Customers.CountAsync(c => c.CreatedAt >= yearStart && c.CreatedAt < yearEnd);
+        var newCustomers    = await db.Customers.CountAsync(c => c.CreatedAt >= period.Start && c.CreatedAt < period.End);
         var activeContracts = await db.Contracts.CountAsync(c => c.Status == ContractStatus.Active);
         var totalContractValue = await db.Contracts.Where(c => c.Status == ContractStatus.Active).SumAsync(c => (decimal?)c.Value) ?? 0;
-        var yearContractValue  = await db.Contracts.Where(c => c.CreatedAt >= yearStart && c.CreatedAt < yearEnd).SumAsync(c => (decimal?)c.Value) ?? 0;
+        var periodContractValue  = await db.Contracts.Where(c => c.CreatedAt >= period.Start && c.CreatedAt < period.End).SumAsync(c => (decimal?)c.Value) ?? 0;
         var totalKeywords   = await db.SeoKeywords.CountAsync();
         var top10Keywords   = await db.SeoKeywords.CountAsync(k => k.CurrentRanking <= 10);
 
         return $"""
             <div class="section">
-              <h2>Tổng quan năm {year}</h2>
+              <h2>Tổng quan — {period.Label}</h2>
               <div class="stat-grid">
                 <div class="stat-box"><div class="val">{totalCustomers:N0}</div><div class="lbl">Tổng khách hàng</div></div>
                 <div class="stat-box"><div class="val">{activeCustomers:N0}</div><div class="lbl">Khách đang hoạt động</div></div>
-                <div class="stat-box"><div class="val">{newCustomers:N0}</div><div class="lbl">Khách mới năm {year}</div></div>
+                <div class="stat-box"><div class="val">{newCustomers:N0}</div><div class="lbl">Khách mới trong kỳ</div></div>
                 <div class="stat-box"><div class="val">{activeContracts:N0}</div><div class="lbl">Hợp đồng đang hiệu lực</div></div>
                 <div class="stat-box"><div class="val">{FormatVnd(totalContractValue)}</div><div class="lbl">Giá trị HĐ hiệu lực</div></div>
-                <div class="stat-box"><div class="val">{FormatVnd(yearContractValue)}</div><div class="lbl">Doanh thu năm {year}</div></div>
+                <div class="stat-box"><div class="val">{FormatVnd(periodContractValue)}</div><div class="lbl">Doanh thu trong kỳ</div></div>
                 <div class="stat-box"><div class="val">{totalKeywords:N0}</div><div class="lbl">Tổng từ khóa SEO</div></div>
                 <div class="stat-box"><div class="val">{top10Keywords:N0}</div><div class="lbl">Từ khóa Top 10</div></div>
               </div>
@@ -365,7 +445,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             """;
     }
 
-    private async Task<string> BuildCustomersHtml(int year, DateTime yearStart, DateTime yearEnd)
+    private async Task<string> BuildCustomersHtml(ReportPeriod period)
     {
         var byStatus = await db.Customers
             .GroupBy(c => c.Status)
@@ -373,7 +453,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             .ToListAsync();
 
         var monthlyNew = await db.Customers
-            .Where(c => c.CreatedAt >= yearStart && c.CreatedAt < yearEnd)
+            .Where(c => c.CreatedAt >= period.Start && c.CreatedAt < period.End)
             .GroupBy(c => c.CreatedAt.Month)
             .Select(g => new { month = g.Key, count = g.Count() })
             .ToListAsync();
@@ -395,14 +475,14 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
               </table>
               <br/>
               <table>
-                <thead><tr><th>Tháng</th><th style="text-align:right">Khách mới — {year}</th></tr></thead>
+                <thead><tr><th>Tháng</th><th style="text-align:right">Khách mới</th></tr></thead>
                 <tbody>{string.Join("", monthlyRows)}</tbody>
               </table>
             </div>
             """;
     }
 
-    private async Task<string> BuildContractsHtml(int year, DateTime yearStart, DateTime yearEnd)
+    private async Task<string> BuildContractsHtml(ReportPeriod period)
     {
         var byStatus = await db.Contracts
             .GroupBy(c => c.Status)
@@ -440,7 +520,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             """;
     }
 
-    private async Task<string> BuildSeoHtml(int year)
+    private async Task<string> BuildSeoHtml(ReportPeriod period)
     {
         var keywordTiers = new[]
         {
@@ -480,6 +560,120 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             """;
     }
 
+    private static readonly Regex HtmlTagRegex      = new("<[^>]+>",  RegexOptions.Compiled);
+    private static readonly Regex WhitespaceRegex   = new(@"\s+",     RegexOptions.Compiled);
+
+    private static byte[] BuildReportPdf(ReportPeriod period, List<string> sections)
+    {
+        var sectionTexts = sections
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => HtmlTagRegex.Replace(x, " "))
+            .Select(x => WhitespaceRegex.Replace(System.Net.WebUtility.HtmlDecode(x), " ").Trim())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .ToList();
+
+        return Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(32);
+                page.DefaultTextStyle(x => x.FontSize(10).FontFamily("Arial"));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Text("BizManager - Báo cáo & Thống kê").FontSize(18).Bold().FontColor(Colors.Blue.Darken2);
+                    col.Item().Text($"{period.Label} | {period.RangeText} | Tạo lúc {DateTime.Now:dd/MM/yyyy HH:mm}")
+                        .FontSize(9).FontColor(Colors.Grey.Darken1);
+                    col.Item().PaddingTop(8).LineHorizontal(1).LineColor(Colors.Grey.Lighten2);
+                });
+
+                page.Content().PaddingVertical(12).Column(col =>
+                {
+                    foreach (var text in sectionTexts)
+                    {
+                        col.Item().PaddingBottom(10).Text(text).LineHeight(1.25f);
+                    }
+                });
+
+                page.Footer().AlignCenter().Text(x =>
+                {
+                    x.Span("Trang ");
+                    x.CurrentPageNumber();
+                    x.Span(" / ");
+                    x.TotalPages();
+                });
+            });
+        }).GeneratePdf();
+    }
+
+    private static List<string> NormalizeEmails(SendReportEmailDto dto)
+    {
+        var raw = new List<string>();
+        if (!string.IsNullOrWhiteSpace(dto.Email)) raw.Add(dto.Email);
+        if (dto.Emails != null) raw.AddRange(dto.Emails);
+
+        return raw
+            .SelectMany(x => x.Split([',', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries))
+            .Select(x => x.Trim())
+            .Where(x => x.Contains('@'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static string[] NormalizeSections(string[]? sections)
+    {
+        var allowed = new HashSet<string>(["overview", "customers", "contracts", "seo"], StringComparer.OrdinalIgnoreCase);
+        var result = (sections == null || sections.Length == 0 ? ["overview", "customers", "contracts", "seo"] : sections)
+            .Select(x => x.Trim().ToLowerInvariant())
+            .Where(allowed.Contains)
+            .Distinct()
+            .ToArray();
+        return result.Length == 0 ? ["overview"] : result;
+    }
+
+    private static ReportPeriod ResolveReportPeriod(SendReportEmailDto dto)
+    {
+        var now = DateTime.UtcNow;
+        var kind = (dto.PeriodType ?? "year").Trim().ToLowerInvariant();
+
+        DateTime start;
+        DateTime end;
+        string label;
+
+        if (dto.From.HasValue && dto.To.HasValue)
+        {
+            start = DateTime.SpecifyKind(dto.From.Value.Date, DateTimeKind.Utc);
+            end = DateTime.SpecifyKind(dto.To.Value.Date.AddDays(1), DateTimeKind.Utc);
+            label = "Khoảng thời gian tùy chọn";
+        }
+        else
+        {
+            var year = dto.Year > 0 ? dto.Year : now.Year;
+            var month = Math.Clamp(dto.Month ?? now.Month, 1, 12);
+            var day = Math.Clamp(dto.Day ?? now.Day, 1, DateTime.DaysInMonth(year, month));
+            var hour = Math.Clamp(dto.Hour ?? now.Hour, 0, 23);
+
+            (start, end, label) = kind switch
+            {
+                "hour" => (new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Utc),
+                    new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Utc).AddHours(1),
+                    $"Báo cáo theo giờ {hour:00}:00 ngày {day:00}/{month:00}/{year}"),
+                "day" => (new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc),
+                    new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc).AddDays(1),
+                    $"Báo cáo ngày {day:00}/{month:00}/{year}"),
+                "month" => (new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc),
+                    new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1),
+                    $"Báo cáo tháng {month:00}/{year}"),
+                _ => (new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                    new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddYears(1),
+                    $"Báo cáo năm {year}"),
+            };
+        }
+
+        return new ReportPeriod(kind, start, end, label, $"{start:dd/MM/yyyy HH:mm} - {end.AddSeconds(-1):dd/MM/yyyy HH:mm}");
+    }
+
     private static string FormatVnd(decimal v)
     {
         if (v >= 1_000_000_000m) return $"{v / 1_000_000_000m:F1} tỷ";
@@ -488,4 +682,31 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     }
 }
 
-public record SendReportEmailDto(string Email, int Year, string[]? Sections);
+public sealed record ReportPeriod(string PeriodType, DateTime Start, DateTime End, string Label, string RangeText);
+
+public class SendReportEmailDto
+{
+    public string? Email { get; set; }
+    public string[]? Emails { get; set; }
+    public int Year { get; set; }
+    public int? Month { get; set; }
+    public int? Day { get; set; }
+    public int? Hour { get; set; }
+    public DateTime? From { get; set; }
+    public DateTime? To { get; set; }
+    public string? PeriodType { get; set; }
+    public string[]? Sections { get; set; }
+    public bool IncludePdf { get; set; }
+}
+
+public class ReportEmailScheduleDto
+{
+    public bool Enabled { get; set; }
+    public string[]? Emails { get; set; }
+    public string? Frequency { get; set; }
+    public string? SendTime { get; set; }
+    public int? DayOfMonth { get; set; }
+    public int? Month { get; set; }
+    public string[]? Sections { get; set; }
+    public bool IncludePdf { get; set; }
+}

@@ -15,6 +15,7 @@ import api from '../../lib/axios'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type KeywordStatus = 'Active' | 'Paused' | 'Archived'
+type SortValue = 'created-desc' | 'created-asc' | 'keyword-asc' | 'keyword-desc'
 
 interface SeoCategory { id: string; name: string; slug: string }
 
@@ -58,6 +59,7 @@ interface AdvancedFilter {
   maxDifficulty?: number
   minRanking?: number
   maxRanking?: number
+  sort?: SortValue
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -72,7 +74,18 @@ const STATUS_COLOR: Record<KeywordStatus, string> = {
   Active: 'green', Paused: 'orange', Archived: 'default',
 }
 
-const EMPTY_FILTER: AdvancedFilter = { search: '' }
+const STATUS_LABEL: Record<KeywordStatus, string> = {
+  Active: 'Đang chạy', Paused: 'Tạm dừng', Archived: 'Lưu trữ',
+}
+
+const SORT_OPTIONS = [
+  { value: 'created-desc', label: 'Mới nhất trước' },
+  { value: 'created-asc', label: 'Cũ nhất trước' },
+  { value: 'keyword-asc', label: 'Từ khóa A-Z' },
+  { value: 'keyword-desc', label: 'Từ khóa Z-A' },
+]
+
+const EMPTY_FILTER: AdvancedFilter = { search: '', sort: 'created-desc' }
 
 function countActiveFilters(f: AdvancedFilter) {
   return [f.status, f.categoryId, f.minVolume, f.maxVolume,
@@ -100,6 +113,7 @@ export default function SeoKeywordPage() {
   const [extraCats, setExtraCats]   = useState<SeoCategory[]>([])
 
   const activeFilterCount = countActiveFilters(filter)
+  const [sortBy, sortDir] = (filter.sort ?? 'created-desc').split('-')
 
   // ── Queries ────────────────────────────────────────────────────────────────
 
@@ -115,8 +129,10 @@ export default function SeoKeywordPage() {
         minDifficulty: filter.minDifficulty,
         maxDifficulty: filter.maxDifficulty,
         minRanking:    filter.minRanking,
-        maxRanking:    filter.maxRanking,
-        page, pageSize,
+         maxRanking:    filter.maxRanking,
+         sortBy,
+         sortDir,
+         page, pageSize,
       },
     }).then(r => r.data as { total: number; items: SeoKeyword[] }),
   })
@@ -208,6 +224,10 @@ export default function SeoKeywordPage() {
 
   const columns: ColumnsType<SeoKeyword> = [
     {
+      title: 'STT', width: 56, align: 'center',
+      render: (_v, _r, index) => (page - 1) * pageSize + index + 1,
+    },
+    {
       title: 'Từ khóa', dataIndex: 'keyword',
       render: (value, record) => (
         <Space direction="vertical" size={0}>
@@ -229,7 +249,7 @@ export default function SeoKeywordPage() {
     },
     {
       title: 'Trạng thái', dataIndex: 'status', width: 120,
-      render: (v: KeywordStatus) => <Tag color={STATUS_COLOR[v]}>{v}</Tag>,
+      render: (v: KeywordStatus) => <Tag color={STATUS_COLOR[v]}>{STATUS_LABEL[v]}</Tag>,
     },
     {
       title: '', key: 'action', width: 100,
@@ -291,6 +311,13 @@ export default function SeoKeywordPage() {
                 placeholder="Trạng thái"
                 options={STATUS_OPTIONS}
                 style={{ width: 150 }}
+                onChange={() => filterForm.submit()}
+              />
+            </Form.Item>
+            <Form.Item name="sort" noStyle>
+              <Select
+                options={SORT_OPTIONS}
+                style={{ width: 170 }}
                 onChange={() => filterForm.submit()}
               />
             </Form.Item>

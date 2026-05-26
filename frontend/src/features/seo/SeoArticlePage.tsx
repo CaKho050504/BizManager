@@ -1,19 +1,22 @@
 import { useMemo, useState } from 'react'
 import {
-  App, Button, Card, DatePicker, Descriptions, Divider, Drawer, Form, Image, Input,
-  InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography, Upload,
+  App, Badge, Button, Card, Col, DatePicker, Descriptions, Divider, Drawer, Dropdown,
+  Form, Image, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tabs,
+  Tag, Tooltip, Typography, Upload,
 } from 'antd'
 import PageHeader from '../../components/common/PageHeader'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import {
-  ClearOutlined, DeleteOutlined, EditOutlined, EyeOutlined,
-  PlusCircleOutlined, PlusOutlined, RobotOutlined, SearchOutlined, UploadOutlined,
+  AppstoreOutlined, ClearOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined,
+  EyeOutlined, FileTextOutlined, PlusCircleOutlined, PlusOutlined,
+  RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import api from '../../lib/axios'
 
 type ArticleStatus = 'Draft' | 'Review' | 'Published' | 'Archived'
+type SortValue = 'created-desc' | 'created-asc' | 'title-asc' | 'title-desc'
 const { Paragraph, Text, Title } = Typography
 
 interface SeoCategory {
@@ -80,12 +83,33 @@ const statusOptions = [
   { value: 'Archived', label: 'Lưu trữ' },
 ]
 
+const sortOptions = [
+  { value: 'created-desc', label: 'Mới nhất trước' },
+  { value: 'created-asc', label: 'Cũ nhất trước' },
+  { value: 'title-asc', label: 'Tiêu đề A-Z' },
+  { value: 'title-desc', label: 'Tiêu đề Z-A' },
+]
+
 const statusColor: Record<ArticleStatus, string> = {
   Draft: 'default',
   Review: 'blue',
   Published: 'green',
   Archived: 'gray',
 }
+
+const statusLabel: Record<ArticleStatus, string> = {
+  Draft: 'Nháp',
+  Review: 'Chờ duyệt',
+  Published: 'Đã xuất bản',
+  Archived: 'Lưu trữ',
+}
+
+const STATUS_COLS: { value: ArticleStatus; label: string; borderColor: string; desc: string }[] = [
+  { value: 'Draft',     label: 'Nháp',        borderColor: '#d9d9d9', desc: 'Đang soạn thảo' },
+  { value: 'Review',    label: 'Chờ duyệt',   borderColor: '#1677ff', desc: 'Đang chờ phê duyệt' },
+  { value: 'Published', label: 'Đã xuất bản', borderColor: '#52c41a', desc: 'Công khai trên website' },
+  { value: 'Archived',  label: 'Lưu trữ',     borderColor: '#8c8c8c', desc: 'Đã ngừng hiển thị' },
+]
 
 function formatDate(value?: string) {
   if (!value) return '-'
@@ -121,6 +145,7 @@ export default function SeoArticlePage() {
   const [createdTo, setCreatedTo] = useState<string | undefined>()
   const [minWords, setMinWords] = useState<number | undefined>()
   const [maxWords, setMaxWords] = useState<number | undefined>()
+  const [sort, setSort] = useState<SortValue>('created-desc')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [editing, setEditing] = useState<SeoArticle | null>(null)
@@ -130,11 +155,13 @@ export default function SeoArticlePage() {
   const [newKeywordName, setNewKeywordName] = useState('')
   const [newCategoryName, setNewCategoryName] = useState('')
   const [uploadingMedia, setUploadingMedia] = useState(false)
+  const [activeView, setActiveView] = useState<'list' | 'kanban'>('list')
+  const [sortBy, sortDir] = sort.split('-')
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['seo-articles', {
       search, status, filterKeywordId, filterCategoryId, filterAiGenerated,
-      createdFrom, createdTo, minWords, maxWords, page, pageSize,
+      createdFrom, createdTo, minWords, maxWords, sort, page, pageSize,
     }],
     queryFn: () => api.get('/seo/articles', {
       params: {
@@ -147,6 +174,8 @@ export default function SeoArticlePage() {
         createdTo,
         minWords,
         maxWords,
+        sortBy,
+        sortDir,
         page,
         pageSize,
       },
@@ -240,6 +269,7 @@ export default function SeoArticlePage() {
     setCreatedTo(undefined)
     setMinWords(undefined)
     setMaxWords(undefined)
+    setSort('created-desc')
     setPage(1)
   }
 
@@ -313,6 +343,10 @@ export default function SeoArticlePage() {
 
   const columns: ColumnsType<SeoArticle> = [
     {
+      title: 'STT', width: 56, align: 'center',
+      render: (_v, _r, index) => (page - 1) * pageSize + index + 1,
+    },
+    {
       title: 'Tiêu đề',
       dataIndex: 'title',
       render: (value, record) => (
@@ -335,7 +369,7 @@ export default function SeoArticlePage() {
       title: 'Trạng thái',
       dataIndex: 'status',
       width: 120,
-      render: (v: ArticleStatus) => <Tag color={statusColor[v]}>{v}</Tag>,
+      render: (v: ArticleStatus) => <Tag color={statusColor[v]}>{statusLabel[v]}</Tag>,
     },
     {
       title: '',
@@ -429,6 +463,12 @@ export default function SeoArticlePage() {
             onChange={value => { setFilterAiGenerated(value); setPage(1) }}
             style={{ width: 130 }}
           />
+          <Select
+            value={sort}
+            options={sortOptions}
+            onChange={value => { setSort(value); setPage(1) }}
+            style={{ width: 170 }}
+          />
           <Text type="secondary">Ngày tạo</Text>
           <DatePicker
             allowClear
@@ -466,16 +506,127 @@ export default function SeoArticlePage() {
         </Space>
       </PageHeader>
 
-      <Card styles={{ body: { padding: 0 } }}>
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={data?.items ?? []}
-          loading={isLoading || deleteMutation.isPending}
-          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true }}
-          onChange={handleTableChange}
-        />
-      </Card>
+      <Tabs
+        activeKey={activeView}
+        onChange={v => setActiveView(v as 'list' | 'kanban')}
+        type="card"
+        tabBarExtraContent={
+          <Tag color="blue" style={{ marginBottom: 8 }}>
+            Tổng: {data?.total ?? 0} bài viết
+          </Tag>
+        }
+        items={[
+          {
+            key: 'list',
+            label: <span><UnorderedListOutlined /> Dạng danh sách</span>,
+            children: (
+              <Card styles={{ body: { padding: 0 } }}>
+                <Table
+                  rowKey="id"
+                  columns={columns}
+                  dataSource={data?.items ?? []}
+                  loading={isLoading || deleteMutation.isPending}
+                  pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true }}
+                  onChange={handleTableChange}
+                />
+              </Card>
+            ),
+          },
+          {
+            key: 'kanban',
+            label: <span><AppstoreOutlined /> Phễu Kanban</span>,
+            children: (
+              <Row gutter={[12, 12]} style={{ overflowX: 'auto', flexWrap: 'nowrap', paddingBottom: 8, minHeight: 'calc(100vh - 340px)' }}>
+                {STATUS_COLS.map(col => {
+                  const colItems = (data?.items ?? []).filter(a => a.status === col.value)
+                  return (
+                    <Col key={col.value} style={{ minWidth: 280, maxWidth: 360, flex: 1 }}>
+                      <div style={{
+                        background: '#f5f5f5',
+                        borderRadius: 8,
+                        padding: 12,
+                        height: '100%',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        borderTop: `4px solid ${col.borderColor}`,
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                          <div>
+                            <Tag color={statusColor[col.value]} style={{ marginBottom: 2 }}>{col.label}</Tag>
+                            <div style={{ fontSize: 11, color: '#8c8c8c' }}>{col.desc}</div>
+                          </div>
+                          <Badge count={colItems.length} showZero color="#bfbfbf" />
+                        </div>
+
+                        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {colItems.length === 0 ? (
+                            <div style={{ padding: '24px 0', textAlign: 'center', background: '#fafafa', borderRadius: 6, border: '1px dashed #e8e8e8' }}>
+                              <FileTextOutlined style={{ color: '#d9d9d9', fontSize: 20 }} />
+                              <div style={{ fontSize: 12, color: '#bfbfbf', marginTop: 4 }}>Không có bài viết</div>
+                            </div>
+                          ) : colItems.map(article => (
+                            <Card key={article.id} size="small" hoverable
+                              styles={{ body: { padding: '10px 12px' } }}
+                              style={{ boxShadow: '0 1px 2px rgba(0,0,0,0.06)', borderRadius: 6 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div
+                                    style={{ fontWeight: 600, fontSize: 13, cursor: 'pointer', color: '#1677ff', marginBottom: 4, lineHeight: 1.4 }}
+                                    onClick={() => setViewing(article)}
+                                  >
+                                    {article.title}
+                                  </div>
+                                  {article.keyword?.keyword && (
+                                    <Tag color="blue" style={{ fontSize: 11, marginBottom: 4 }}>{article.keyword.keyword}</Tag>
+                                  )}
+                                  {article.aiGenerated && (
+                                    <Tag color="purple" style={{ fontSize: 11 }}>AI</Tag>
+                                  )}
+                                  <div style={{ fontSize: 11, color: '#8c8c8c', marginTop: 4 }}>
+                                    {article.wordCount} từ
+                                    {article.category?.name && ` · ${article.category.name}`}
+                                    {article.readTimeMinutes && ` · ${article.readTimeMinutes} phút đọc`}
+                                  </div>
+                                </div>
+                                <Dropdown trigger={['click']} menu={{
+                                  items: [
+                                    { key: 'view',   label: 'Xem chi tiết', icon: <EyeOutlined />,    onClick: () => setViewing(article) },
+                                    { key: 'edit',   label: 'Sửa',          icon: <EditOutlined />,   onClick: () => openEdit(article) },
+                                    { key: 'delete', label: 'Xóa', danger: true, icon: <DeleteOutlined />,
+                                      onClick: () => Modal.confirm({
+                                        title: 'Xóa bài viết?',
+                                        okText: 'Xóa', okType: 'danger', cancelText: 'Hủy',
+                                        onOk: () => deleteMutation.mutate(article.id),
+                                      })
+                                    },
+                                  ],
+                                }}>
+                                  <Button size="small" type="text" icon={<EllipsisOutlined />} />
+                                </Dropdown>
+                              </div>
+
+                              {article.featuredImageUrl && !isVideoUrl(article.featuredImageUrl) && (
+                                <div style={{ marginTop: 8 }}>
+                                  <Image
+                                    src={resolveMediaUrl(article.featuredImageUrl)}
+                                    alt={article.title}
+                                    style={{ width: '100%', height: 120, objectFit: 'cover', borderRadius: 4 }}
+                                    fallback="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='120'><rect width='100%25' height='100%25' fill='%23f5f5f5'/></svg>"
+                                  />
+                                </div>
+                              )}
+                            </Card>
+                          ))}
+                        </div>
+                      </div>
+                    </Col>
+                  )
+                })}
+              </Row>
+            ),
+          },
+        ]}
+      />
 
       <Modal
         title={editing ? 'Sửa bài viết' : 'Thêm bài viết'}
@@ -635,7 +786,7 @@ export default function SeoArticlePage() {
             <div>
               <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>{detail.title}</Title>
               <Space wrap>
-                <Tag color={statusColor[detail.status]}>{detail.status}</Tag>
+                <Tag color={statusColor[detail.status]}>{statusLabel[detail.status]}</Tag>
                 {detail.aiGenerated && <Tag color="purple">AI{detail.aiModel ? ` - ${detail.aiModel}` : ''}</Tag>}
                 <Tag>{detail.wordCount} từ</Tag>
                 {detail.readTimeMinutes && <Tag>{detail.readTimeMinutes} phút đọc</Tag>}

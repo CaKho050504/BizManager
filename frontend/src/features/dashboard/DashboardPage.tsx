@@ -55,7 +55,7 @@ const CUSTOMER_STATUS: Record<string, { color: string; label: string }> = {
   Potential: { color: 'blue',    label: 'Tiềm năng' },
   Active:    { color: 'success', label: 'Đang hợp tác' },
   Inactive:  { color: 'default', label: 'Không hoạt động' },
-  Lost:      { color: 'error',   label: 'Đã mất' },
+  Lost:      { color: 'error',   label: 'Đã hủy hợp tác' },
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
