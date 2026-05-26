@@ -291,44 +291,44 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     private static string BuildEmailHtml(int year, List<string> sections)
     {
         var body = string.Join("", sections);
-        return $"""
+        return $$"""
             <!DOCTYPE html>
             <html lang="vi">
             <head>
               <meta charset="UTF-8"/>
               <style>
-                body {{ font-family: 'Segoe UI', Arial, sans-serif; background:#f4f6f8; margin:0; padding:20px; color:#222; }}
-                .container {{ max-width:700px; margin:0 auto; background:#fff; border-radius:10px; overflow:hidden; box-shadow:0 2px 12px rgba(0,0,0,.1); }}
-                .header {{ background:linear-gradient(135deg,#1677ff,#0958d9); color:#fff; padding:28px 32px; }}
-                .header h1 {{ margin:0 0 4px; font-size:22px; }}
-                .header p {{ margin:0; opacity:.85; font-size:13px; }}
-                .content {{ padding:24px 32px; }}
-                .section {{ margin-bottom:28px; }}
-                .section h2 {{ font-size:16px; color:#1677ff; border-bottom:2px solid #e8f0fe; padding-bottom:6px; margin-bottom:14px; }}
-                table {{ width:100%; border-collapse:collapse; font-size:13px; }}
-                th {{ background:#f0f5ff; color:#1677ff; font-weight:600; padding:8px 10px; text-align:left; border-bottom:2px solid #d6e4ff; }}
-                td {{ padding:7px 10px; border-bottom:1px solid #f0f0f0; }}
-                tr:last-child td {{ border-bottom:none; }}
-                .stat-grid {{ display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-bottom:8px; }}
-                .stat-box {{ background:#f7f9ff; border:1px solid #d6e4ff; border-radius:8px; padding:12px 16px; }}
-                .stat-box .val {{ font-size:22px; font-weight:700; color:#1677ff; }}
-                .stat-box .lbl {{ font-size:12px; color:#888; margin-top:2px; }}
-                .footer {{ background:#f4f6f8; padding:14px 32px; text-align:center; font-size:12px; color:#aaa; }}
-                .tag {{ display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; }}
-                .tag-green {{ background:#f6ffed; color:#52c41a; }}
-                .tag-blue  {{ background:#e6f4ff; color:#1677ff; }}
-                .tag-red   {{ background:#fff2f0; color:#ff4d4f; }}
-                .tag-orange {{ background:#fff7e6; color:#fa8c16; }}
+                body { font-family: 'Segoe UI', Arial, sans-serif; background:#f4f6f8; margin:0; padding:20px; color:#222; }
+                .container { max-width:700px; margin:0 auto; background:#fff; border-radius:10px; overflow:hidden; box-shadow:0 2px 12px rgba(0,0,0,.1); }
+                .header { background:linear-gradient(135deg,#1677ff,#0958d9); color:#fff; padding:28px 32px; }
+                .header h1 { margin:0 0 4px; font-size:22px; }
+                .header p { margin:0; opacity:.85; font-size:13px; }
+                .content { padding:24px 32px; }
+                .section { margin-bottom:28px; }
+                .section h2 { font-size:16px; color:#1677ff; border-bottom:2px solid #e8f0fe; padding-bottom:6px; margin-bottom:14px; }
+                table { width:100%; border-collapse:collapse; font-size:13px; }
+                th { background:#f0f5ff; color:#1677ff; font-weight:600; padding:8px 10px; text-align:left; border-bottom:2px solid #d6e4ff; }
+                td { padding:7px 10px; border-bottom:1px solid #f0f0f0; }
+                tr:last-child td { border-bottom:none; }
+                .stat-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-bottom:8px; }
+                .stat-box { background:#f7f9ff; border:1px solid #d6e4ff; border-radius:8px; padding:12px 16px; }
+                .stat-box .val { font-size:22px; font-weight:700; color:#1677ff; }
+                .stat-box .lbl { font-size:12px; color:#888; margin-top:2px; }
+                .footer { background:#f4f6f8; padding:14px 32px; text-align:center; font-size:12px; color:#aaa; }
+                .tag { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; }
+                .tag-green { background:#f6ffed; color:#52c41a; }
+                .tag-blue  { background:#e6f4ff; color:#1677ff; }
+                .tag-red   { background:#fff2f0; color:#ff4d4f; }
+                .tag-orange { background:#fff7e6; color:#fa8c16; }
               </style>
             </head>
             <body>
               <div class="container">
                 <div class="header">
-                  <h1>Báo cáo & Thống kê — Năm {year}</h1>
-                  <p>Được tạo tự động bởi BizManager · {DateTime.Now:dd/MM/yyyy HH:mm}</p>
+                  <h1>Báo cáo & Thống kê — Năm {{year}}</h1>
+                  <p>Được tạo tự động bởi BizManager · {{DateTime.Now:dd/MM/yyyy HH:mm}}</p>
                 </div>
                 <div class="content">
-                  {body}
+                  {{body}}
                 </div>
                 <div class="footer">BizManager · Hệ thống quản lý doanh nghiệp · Báo cáo được tạo tự động</div>
               </div>

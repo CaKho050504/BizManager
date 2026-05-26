@@ -14,7 +14,15 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <ConfigProvider locale={viVN} theme={{ token: { colorPrimary: '#1677ff' } }}>
+      <ConfigProvider
+        locale={viVN}
+        theme={{
+          token: {
+            colorPrimary: '#001b31',
+            borderRadius: 10,
+          },
+        }}
+      >
         <App>
           <RouterProvider router={router} />
         </App>
