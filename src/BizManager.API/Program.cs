@@ -7,6 +7,7 @@ using BizManager.Infrastructure.Services;
 using BizManager.Infrastructure.Services.AI;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using QuestPDF.Infrastructure;
 using Scalar.AspNetCore;
@@ -79,6 +80,15 @@ app.UseSerilogRequestLogging(options =>
 {
     options.MessageTemplate = "[HTTP] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
 });
+
+var projectWebRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "wwwroot"));
+if (Directory.Exists(projectWebRoot))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(projectWebRoot)
+    });
+}
 app.UseStaticFiles();
 app.UseCors();
 app.UseAuthentication();

@@ -37,37 +37,48 @@ interface ProfileUser {
 const vietnamPhoneRegex = /^(0|\+84)(3|5|7|8|9)\d{8}$/
 
 const profileSchema = z.object({
-  fullName: z.string().trim().min(2, 'Ho ten phai co it nhat 2 ky tu').max(120, 'Ho ten qua dai'),
+  fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(120, 'Họ tên quá dài'),
   phone: z
     .string()
     .trim()
-    .refine((value) => !value || vietnamPhoneRegex.test(value), 'So dien thoai Viet Nam khong hop le'),
+    .refine((value) => !value || vietnamPhoneRegex.test(value), 'Số điện thoại Việt Nam không hợp lệ'),
 })
 
 const passwordSchema = z
   .object({
-    currentPassword: z.string().min(1, 'Vui long nhap mat khau cu'),
+    currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu cũ'),
     newPassword: z
       .string()
-      .min(8, 'Mat khau moi toi thieu 8 ky tu')
-      .regex(/[A-Z]/, 'Can it nhat 1 chu hoa')
-      .regex(/[a-z]/, 'Can it nhat 1 chu thuong')
-      .regex(/\d/, 'Can it nhat 1 chu so')
-      .regex(/[^A-Za-z0-9]/, 'Can it nhat 1 ky tu dac biet'),
-    confirmPassword: z.string().min(1, 'Vui long xac nhan mat khau moi'),
+      .min(8, 'Mật khẩu mới tối thiểu 8 ký tự')
+      .regex(/[A-Z]/, 'Cần ít nhất 1 chữ hoa')
+      .regex(/[a-z]/, 'Cần ít nhất 1 chữ thường')
+      .regex(/\d/, 'Cần ít nhất 1 chữ số')
+      .regex(/[^A-Za-z0-9]/, 'Cần ít nhất 1 ký tự đặc biệt'),
+    confirmPassword: z.string().min(1, 'Vui lòng xác nhận mật khẩu mới'),
   })
   .refine((data) => data.newPassword !== data.currentPassword, {
-    message: 'Mat khau moi khong duoc trung mat khau cu',
+    message: 'Mật khẩu mới không được trùng mật khẩu cũ',
     path: ['newPassword'],
   })
   .refine((data) => data.newPassword === data.confirmPassword, {
-    message: 'Xac nhan mat khau khong khop',
+    message: 'Xác nhận mật khẩu không khớp',
     path: ['confirmPassword'],
   })
 
 type ProfileForm = z.infer<typeof profileSchema>
 type PasswordForm = z.infer<typeof passwordSchema>
 type ProfileTab = 'info' | 'security'
+
+function resolveAvatarUrl(url?: string | null) {
+  if (!url) return undefined
+  if (/^(https?:|data:|blob:)/i.test(url)) return url
+
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined
+  if (!apiBaseUrl || apiBaseUrl.startsWith('/')) return url
+
+  const apiOrigin = new URL(apiBaseUrl).origin
+  return url.startsWith('/') ? `${apiOrigin}${url}` : `${apiOrigin}/${url}`
+}
 
 export default function ProfilePage() {
   const { token } = theme.useToken()
@@ -105,6 +116,7 @@ export default function ProfilePage() {
         .toUpperCase() || 'U',
     [profile?.fullName]
   )
+  const avatarSrc = resolveAvatarUrl(profile?.avatarUrl)
 
   const profileForm = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
@@ -126,7 +138,7 @@ export default function ProfilePage() {
       updateUser(updated)
       queryClient.setQueryData(profileQueryKey, updated)
       queryClient.invalidateQueries({ queryKey: profileQueryKey })
-      message.success('Da luu thay doi')
+      message.success('Đã lưu thay đổi')
     },
   })
 
@@ -138,7 +150,7 @@ export default function ProfilePage() {
       }),
     onSuccess: () => {
       passwordForm.reset()
-      message.success('Da doi mat khau')
+      message.success('Đã đổi mật khẩu')
     },
   })
 
@@ -151,7 +163,8 @@ export default function ProfilePage() {
     onSuccess: (updated) => {
       updateUser(updated)
       queryClient.setQueryData(profileQueryKey, updated)
-      message.success('Da cap nhat avatar')
+      queryClient.invalidateQueries({ queryKey: profileQueryKey })
+      message.success('Đã cập nhật avatar')
     },
   })
 
@@ -162,23 +175,24 @@ export default function ProfilePage() {
 
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto' }}>
-      <Space direction="vertical" size={4} style={{ marginBottom: 20 }}>
-        <Title level={3} style={{ margin: 0, color: '#0f172a' }}>Trang ca nhan</Title>
-        <Text type="secondary">Quan ly thong tin tai khoan, avatar va bao mat dang nhap.</Text>
+      <Space orientation="vertical" size={4} style={{ marginBottom: 20 }}>
+        <Title level={3} style={{ margin: 0, color: '#0f172a' }}>Trang cá nhân</Title>
+        <Text type="secondary">Quản lý thông tin tài khoản, avatar và bảo mật đăng nhập.</Text>
       </Space>
 
       <Row gutter={[24, 24]}>
         <Col xs={24} lg={7}>
           <Card style={{ borderRadius: 12 }}>
-            <Space direction="vertical" align="center" style={{ width: '100%' }} size={12}>
+            <Space orientation="vertical" align="center" style={{ width: '100%' }} size={12}>
               <Upload accept="image/*" showUploadList={false} beforeUpload={beforeUpload}>
                 <div className="profile-avatar-upload">
                   <Avatar
+                    key={avatarSrc}
                     size={112}
-                    src={profile?.avatarUrl}
+                    src={avatarSrc}
                     style={{ background: token.colorPrimary, fontSize: 36 }}
                   >
-                    {profile?.avatarUrl ? undefined : avatarLabel}
+                    {avatarSrc ? undefined : avatarLabel}
                   </Avatar>
                   <div className="profile-avatar-overlay">
                     <CameraOutlined />
@@ -186,7 +200,7 @@ export default function ProfilePage() {
                 </div>
               </Upload>
 
-              <Space direction="vertical" align="center" size={0}>
+              <Space orientation="vertical" align="center" size={0}>
                 <Title level={4} style={{ margin: 0 }}>{profile?.fullName}</Title>
                 <Text type="secondary">{profile?.role || 'Staff'}</Text>
               </Space>
@@ -199,8 +213,8 @@ export default function ProfilePage() {
               selectedKeys={[activeTab]}
               onClick={({ key }) => setActiveTab(key as ProfileTab)}
               items={[
-                { key: 'info', icon: <UserOutlined />, label: 'Thong tin ca nhan' },
-                { key: 'security', icon: <LockOutlined />, label: 'Bao mat & Mat khau' },
+                { key: 'info', icon: <UserOutlined />, label: 'Thông tin cá nhân' },
+                { key: 'security', icon: <LockOutlined />, label: 'Bảo mật & Mật khẩu' },
               ]}
               style={{ borderInlineEnd: 0 }}
             />
@@ -209,7 +223,7 @@ export default function ProfilePage() {
 
         <Col xs={24} lg={17}>
           {activeTab === 'info' ? (
-            <Card title="Thong tin ca nhan" style={{ borderRadius: 12 }}>
+            <Card title="Thông tin cá nhân" style={{ borderRadius: 12 }}>
               <form onSubmit={profileForm.handleSubmit((data) => updateProfileMutation.mutate(data))}>
                 <Row gutter={[16, 8]}>
                   <Col xs={24} md={12}>
@@ -218,7 +232,7 @@ export default function ProfilePage() {
                       name="fullName"
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
-                          <Text strong>Ho va ten</Text>
+                          <Text strong>Họ và tên</Text>
                           <Input {...field} size="large" status={fieldState.error ? 'error' : ''} />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
@@ -239,11 +253,11 @@ export default function ProfilePage() {
                       name="phone"
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
-                          <Text strong>So dien thoai</Text>
+                          <Text strong>Số điện thoại</Text>
                           <Input
                             {...field}
                             size="large"
-                            placeholder="Chua cap nhat"
+                            placeholder="Chưa cập nhật"
                             status={fieldState.error ? 'error' : ''}
                             className={!field.value ? 'profile-muted-placeholder' : undefined}
                           />
@@ -261,12 +275,12 @@ export default function ProfilePage() {
                   loading={updateProfileMutation.isPending}
                   style={{ marginTop: 20 }}
                 >
-                  Luu thay doi
+                  Lưu thay đổi
                 </Button>
               </form>
             </Card>
           ) : (
-            <Card title="Bao mat & Mat khau" style={{ borderRadius: 12 }}>
+            <Card title="Bảo mật & Mật khẩu" style={{ borderRadius: 12 }}>
               <form onSubmit={passwordForm.handleSubmit((data) => changePasswordMutation.mutate(data))}>
                 <Row gutter={[16, 8]}>
                   <Col xs={24} md={12}>
@@ -275,7 +289,7 @@ export default function ProfilePage() {
                       name="currentPassword"
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
-                          <Text strong>Mat khau cu</Text>
+                          <Text strong>Mật khẩu cũ</Text>
                           <Input.Password {...field} size="large" status={fieldState.error ? 'error' : ''} />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
@@ -289,7 +303,7 @@ export default function ProfilePage() {
                       name="newPassword"
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
-                          <Text strong>Mat khau moi</Text>
+                          <Text strong>Mật khẩu mới</Text>
                           <Input.Password {...field} size="large" status={fieldState.error ? 'error' : ''} />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
@@ -303,7 +317,7 @@ export default function ProfilePage() {
                       name="confirmPassword"
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
-                          <Text strong>Xac nhan mat khau moi</Text>
+                          <Text strong>Xác nhận mật khẩu mới</Text>
                           <Input.Password {...field} size="large" status={fieldState.error ? 'error' : ''} />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
@@ -319,7 +333,7 @@ export default function ProfilePage() {
                   loading={changePasswordMutation.isPending}
                   style={{ marginTop: 20 }}
                 >
-                  Doi mat khau
+                  Đổi mật khẩu
                 </Button>
               </form>
             </Card>

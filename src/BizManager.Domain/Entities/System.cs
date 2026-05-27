@@ -55,3 +55,14 @@ public class FileAttachment : BaseEntity
     public Guid? ContractId { get; set; }
     public Contract? Contract { get; set; }
 }
+
+public class ReportSendHistory : BaseEntity
+{
+    public string Recipients { get; set; } = string.Empty;   // JSON array of emails
+    public string Sections { get; set; } = string.Empty;     // JSON array of section keys
+    public string PeriodType { get; set; } = string.Empty;   // year/month/day/hour
+    public string? ReportDate { get; set; }                  // ISO date string
+    public bool Success { get; set; }
+    public string? ErrorMessage { get; set; }
+    public string SentBy { get; set; } = string.Empty;
+}

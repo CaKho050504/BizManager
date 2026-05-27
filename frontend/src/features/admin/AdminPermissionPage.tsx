@@ -63,14 +63,14 @@ interface UserResponse {
 }
 
 const STATUS_OPTIONS = [
-  { value: 1, label: 'Dang hoat dong' },
-  { value: 0, label: 'Tam khoa' },
+  { value: 'Active',   label: 'Đang hoạt động' },
+  { value: 'Inactive', label: 'Tạm khóa' },
 ]
 
 function statusTag(status: string) {
   return status === 'Active'
-    ? <Tag color="green">Dang hoat dong</Tag>
-    : <Tag color="red">Tam khoa</Tag>
+    ? <Tag color="green">Đang hoạt động</Tag>
+    : <Tag color="red">Tạm khóa</Tag>
 }
 
 function fmtDate(value?: string) {

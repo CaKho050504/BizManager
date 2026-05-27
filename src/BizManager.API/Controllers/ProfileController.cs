@@ -68,9 +68,9 @@ public class ProfileController(AppDbContext db, IWebHostEnvironment env) : Contr
             return BadRequest(new { message = "Chi chap nhan file anh" });
         }
 
-        var extension = Path.GetExtension(file.FileName);
+        var extension = GetImageExtension(file.ContentType, file.FileName);
         var fileName = $"{user.Id:N}-{DateTime.UtcNow:yyyyMMddHHmmss}{extension}";
-        var root = env.WebRootPath ?? Path.Combine(env.ContentRootPath, "wwwroot");
+        var root = GetWritableWebRoot();
         var folder = Path.Combine(root, "uploads", "avatars");
         Directory.CreateDirectory(folder);
 
@@ -111,6 +111,34 @@ public class ProfileController(AppDbContext db, IWebHostEnvironment env) : Contr
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(bytes).ToLower();
+    }
+
+    private static string GetImageExtension(string contentType, string fileName)
+    {
+        var extension = contentType.ToLowerInvariant() switch
+        {
+            "image/jpeg" => ".jpg",
+            "image/png" => ".png",
+            "image/gif" => ".gif",
+            "image/webp" => ".webp",
+            "image/bmp" => ".bmp",
+            "image/svg+xml" => ".svg",
+            _ => Path.GetExtension(fileName).ToLowerInvariant()
+        };
+
+        return string.IsNullOrWhiteSpace(extension) ? ".jpg" : extension;
+    }
+
+    private string GetWritableWebRoot()
+    {
+        var projectRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
+        var projectFile = Path.Combine(projectRoot, "BizManager.API.csproj");
+        if (System.IO.File.Exists(projectFile))
+        {
+            return Path.Combine(projectRoot, "wwwroot");
+        }
+
+        return env.WebRootPath ?? Path.Combine(env.ContentRootPath, "wwwroot");
     }
 }
 

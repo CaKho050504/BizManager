@@ -8,7 +8,8 @@ import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,
   LogoutOutlined, UserOutlined, BellOutlined, DeleteOutlined,
   FileProtectOutlined, FileTextOutlined, SearchOutlined, MenuOutlined,
-  SafetyCertificateOutlined, MoonOutlined, SunOutlined,
+  SafetyCertificateOutlined, MoonOutlined, SunOutlined, FieldTimeOutlined,
+  HistoryOutlined,
 } from '@ant-design/icons'
 import { useThemeStore } from '../../store/themeStore'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
@@ -52,18 +53,30 @@ interface SubItem {
 }
 
 const TOP_MODULES: TopModule[] = [
-  { key: '/dashboard',   icon: <DashboardOutlined />,    label: 'Tổng quan' },
-  { key: '/customers',   icon: <TeamOutlined />,          label: 'Khách hàng' },
-  { key: '/contracts',   icon: <FileProtectOutlined />,   label: 'Hợp đồng' },
-  { key: 'seo',          icon: <GlobalOutlined />,        label: 'SEO', defaultPath: '/seo/keywords' },
-  { key: '/reports',     icon: <BarChartOutlined />,      label: 'Báo cáo' },
-  { key: 'admin',        icon: <SafetyCertificateOutlined />, label: 'Quản trị', defaultPath: '/admin/permissions' },
+  { key: '/dashboard', icon: <DashboardOutlined />,        label: 'Tổng quan' },
+  { key: 'crm',        icon: <TeamOutlined />,              label: 'CRM', defaultPath: '/customers' },
+  { key: 'seo',        icon: <GlobalOutlined />,            label: 'SEO', defaultPath: '/seo/keywords' },
+  { key: 'reports',    icon: <BarChartOutlined />,          label: 'Báo cáo', defaultPath: '/reports/overview' },
+  { key: 'admin',      icon: <SafetyCertificateOutlined />, label: 'Quản trị', defaultPath: '/admin/permissions' },
 ]
 
 const SUB_MENUS: Record<string, SubItem[]> = {
+  crm: [
+    { key: '/customers',  icon: <TeamOutlined />,        label: 'Khách hàng' },
+    { key: '/contracts',  icon: <FileProtectOutlined />, label: 'Hợp đồng' },
+    { key: '/follow-ups', icon: <FieldTimeOutlined />,   label: 'Công việc' },
+  ],
   seo: [
-    { key: '/seo/keywords', icon: <SearchOutlined />,  label: 'Từ khóa' },
-    { key: '/seo/articles', icon: <FileTextOutlined />, label: 'Bài viết' },
+    { key: '/seo/keywords', icon: <SearchOutlined />,    label: 'Từ khóa' },
+    { key: '/seo/articles', icon: <FileTextOutlined />,  label: 'Bài viết' },
+  ],
+  reports: [
+    { key: '/reports/overview',  icon: <BarChartOutlined />,    label: 'Tổng quan' },
+    { key: '/reports/customers', icon: <TeamOutlined />,        label: 'Khách hàng' },
+    { key: '/reports/contracts', icon: <FileProtectOutlined />, label: 'Hợp đồng' },
+    { key: '/reports/seo',       icon: <GlobalOutlined />,      label: 'SEO' },
+    { key: '/reports/leads',     icon: <TeamOutlined />,        label: 'Lead / CRM' },
+    { key: '/reports/history',   icon: <HistoryOutlined />,     label: 'Lịch sử gửi' },
   ],
   admin: [
     { key: '/admin/permissions', icon: <SafetyCertificateOutlined />, label: 'User / Role / Quyền' },
@@ -71,12 +84,24 @@ const SUB_MENUS: Record<string, SubItem[]> = {
 }
 
 function getActiveModule(pathname: string): string {
-  if (pathname.startsWith('/seo'))       return 'seo'
-  if (pathname.startsWith('/customers')) return '/customers'
-  if (pathname.startsWith('/contracts')) return '/contracts'
-  if (pathname.startsWith('/reports'))   return '/reports'
+  if (pathname.startsWith('/seo'))        return 'seo'
+  if (pathname.startsWith('/customers'))  return 'crm'
+  if (pathname.startsWith('/contracts'))  return 'crm'
+  if (pathname.startsWith('/follow-ups')) return 'crm'
+  if (pathname.startsWith('/reports'))    return 'reports'
   if (pathname.startsWith('/admin'))      return 'admin'
   return '/dashboard'
+}
+
+function resolveAvatarUrl(url?: string | null) {
+  if (!url) return undefined
+  if (/^(https?:|data:|blob:)/i.test(url)) return url
+
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined
+  if (!apiBaseUrl || apiBaseUrl.startsWith('/')) return url
+
+  const apiOrigin = new URL(apiBaseUrl).origin
+  return url.startsWith('/') ? `${apiOrigin}${url}` : `${apiOrigin}/${url}`
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -149,7 +174,8 @@ export default function AppLayout() {
     .map(w => w[0])
     .join('')
     .toUpperCase() ?? 'U'
-  const avatarNode = user?.avatarUrl ? undefined : avatarLabel
+  const avatarSrc = resolveAvatarUrl(user?.avatarUrl)
+  const avatarNode = avatarSrc ? undefined : avatarLabel
 
   function handleTopClick(key: string) {
     const mod = TOP_MODULES.find(m => m.key === key)
@@ -294,6 +320,7 @@ export default function AppLayout() {
               src={brand.logoSrc}
               alt={brand.logoAlt}
               onError={() => setLogoFailed(true)}
+              draggable={false}
               style={{
                 display: 'block',
                 height: isMobile ? 36 : 58,
@@ -389,7 +416,7 @@ export default function AppLayout() {
                 maxWidth: isMobile ? 'unset' : 260,
               }}
             >
-              <Avatar src={user?.avatarUrl} style={{ background: '#1677ff', flexShrink: 0 }} size={isMobile ? 32 : 40}>
+              <Avatar key={avatarSrc} src={avatarSrc} style={{ background: '#1677ff', flexShrink: 0 }} size={isMobile ? 32 : 40}>
                 {avatarNode}
               </Avatar>
               {!isMobile && (

@@ -14,13 +14,14 @@ import {
   TeamOutlined, FileTextOutlined, GlobalOutlined, TrophyOutlined,
   RiseOutlined, DollarOutlined, MailOutlined, SendOutlined, ReloadOutlined,
   DownloadOutlined, SyncOutlined, FireOutlined, UserSwitchOutlined,
-  CalendarOutlined,
+  CalendarOutlined, CheckCircleOutlined, CloseCircleOutlined,
 } from '@ant-design/icons'
 import PageHeader from '../../components/common/PageHeader'
 import api from '../../lib/axios'
 import { fmtVnd } from '../../lib/format'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
+import { useParams } from 'react-router-dom'
 
 const { RangePicker } = DatePicker
 
@@ -485,7 +486,7 @@ function LeadTab() {
       const csv = [headers, ...rows]
         .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
         .join('\n')
-      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url; a.download = `leads_${dayjs().format('YYYYMMDD_HHmm')}.csv`
@@ -728,6 +729,116 @@ function LeadTab() {
 }
 
 // ── Send Report Modal ─────────────────────────────────────────────────────────
+
+interface HistoryItem {
+  id: string
+  recipients: string
+  sections: string
+  periodType: string
+  reportDate: string | null
+  success: boolean
+  errorMessage: string | null
+  sentBy: string
+  createdAt: string
+}
+
+const SECTION_LABELS: Record<string, string> = {
+  overview: 'Tổng quan',
+  customers: 'Khách hàng',
+  contracts: 'Hợp đồng',
+  seo: 'SEO',
+  leads: 'Lead / CRM',
+}
+
+function parseJsonList(value: string) {
+  try {
+    const parsed = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.map(String) : [String(value)]
+  } catch {
+    return value ? [value] : []
+  }
+}
+
+function HistoryTab() {
+  const [page, setPage] = useState(1)
+  const pageSize = 20
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['report-history', page],
+    queryFn: () => api.get('/reports/history', { params: { page, pageSize } }).then(r => r.data),
+    staleTime: 30_000,
+  })
+
+  return (
+    <Card styles={{ body: { padding: 0 } }}>
+      <Table
+        rowKey="id"
+        loading={isLoading}
+        dataSource={data?.items ?? []}
+        size="small"
+        scroll={{ x: 920 }}
+        columns={[
+          {
+            title: 'Trạng thái',
+            dataIndex: 'success',
+            width: 130,
+            render: (ok: boolean) => ok
+              ? <Tag icon={<CheckCircleOutlined />} color="success">Thành công</Tag>
+              : <Tag icon={<CloseCircleOutlined />} color="error">Thất bại</Tag>,
+          },
+          {
+            title: 'Thời gian gửi',
+            dataIndex: 'createdAt',
+            width: 150,
+            render: (value: string) => dayjs(value).format('DD/MM/YYYY HH:mm'),
+          },
+          { title: 'Người gửi', dataIndex: 'sentBy', width: 140 },
+          {
+            title: 'Kỳ báo cáo',
+            key: 'period',
+            width: 150,
+            render: (_: unknown, row: HistoryItem) => (
+              <Space direction="vertical" size={0}>
+                <Tag color="blue">{row.periodType}</Tag>
+                {row.reportDate && <Text type="secondary" style={{ fontSize: 12 }}>{row.reportDate}</Text>}
+              </Space>
+            ),
+          },
+          {
+            title: 'Người nhận',
+            dataIndex: 'recipients',
+            render: (value: string) => <Text style={{ fontSize: 12 }}>{parseJsonList(value).join(', ')}</Text>,
+          },
+          {
+            title: 'Phần báo cáo',
+            dataIndex: 'sections',
+            render: (value: string) => (
+              <Space size={4} wrap>
+                {parseJsonList(value).map(section => (
+                  <Tag key={section}>{SECTION_LABELS[section] ?? section}</Tag>
+                ))}
+              </Space>
+            ),
+          },
+          {
+            title: 'Lỗi',
+            dataIndex: 'errorMessage',
+            render: (value: string | null) => value
+              ? <Text type="danger" style={{ fontSize: 12 }}>{value}</Text>
+              : <Text type="secondary">-</Text>,
+          },
+        ]}
+        pagination={{
+          current: page,
+          pageSize,
+          total: data?.total ?? 0,
+          showTotal: total => `${total} bản ghi`,
+          onChange: nextPage => setPage(nextPage),
+        }}
+      />
+    </Card>
+  )
+}
 
 const SECTION_OPTIONS = [
   { label: 'Tổng quan', value: 'overview' },
@@ -1012,8 +1123,8 @@ function SendReportModal({ open, year, onClose }: { open: boolean; year: number;
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function ReportPage() {
+  const { section = 'overview' } = useParams()
   const [year, setYear]           = useState(new Date().getFullYear())
-  const [activeTab, setActiveTab] = useState('overview')
   const [sendOpen, setSendOpen]   = useState(false)
 
   const headerActions = (
@@ -1026,6 +1137,15 @@ export default function ReportPage() {
     </div>
   )
 
+  const reportContent: Record<string, React.ReactNode> = {
+    overview: <OverviewTab year={year} />,
+    customers: <CustomersTab year={year} />,
+    contracts: <ContractsTab year={year} />,
+    seo: <SeoTab year={year} />,
+    leads: <LeadTab />,
+    history: <HistoryTab />,
+  }
+
   return (
     <>
       <PageHeader
@@ -1034,18 +1154,7 @@ export default function ReportPage() {
         actions={headerActions}
       />
 
-      <Tabs
-        activeKey={activeTab}
-        onChange={setActiveTab}
-        style={{ marginBottom: 0 }}
-        items={[
-          { key: 'overview',  label: 'Tổng quan',  children: <OverviewTab  year={year} /> },
-          { key: 'customers', label: 'Khách hàng', children: <CustomersTab year={year} /> },
-          { key: 'contracts', label: 'Hợp đồng',   children: <ContractsTab year={year} /> },
-          { key: 'seo',       label: 'SEO',         children: <SeoTab       year={year} /> },
-          { key: 'leads',     label: <><TeamOutlined /> Lead / CRM</>,     children: <LeadTab /> },
-        ]}
-      />
+      {reportContent[section] ?? reportContent.overview}
 
       <SendReportModal open={sendOpen} year={year} onClose={() => setSendOpen(false)} />
     </>

@@ -365,17 +365,67 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
                 BuildReportPdf(period, sections)));
         }
 
+        var sentBy = User.Identity?.Name ?? "unknown";
         try
         {
             foreach (var email in emails)
                 await emailService.SendAsync(email, subject, html, attachments);
 
+            db.ReportSendHistories.Add(new BizManager.Domain.Entities.ReportSendHistory
+            {
+                Recipients = JsonSerializer.Serialize(emails),
+                Sections   = JsonSerializer.Serialize(selectedSections),
+                PeriodType = period.PeriodType,
+                ReportDate = period.RangeText,
+                Success    = true,
+                SentBy     = sentBy,
+                CreatedBy  = sentBy,
+            });
+            await db.SaveChangesAsync();
+
             return Ok(new { message = $"Báo cáo đã được gửi đến {string.Join(", ", emails)}" });
         }
         catch (Exception ex)
         {
+            db.ReportSendHistories.Add(new BizManager.Domain.Entities.ReportSendHistory
+            {
+                Recipients   = JsonSerializer.Serialize(emails),
+                Sections     = JsonSerializer.Serialize(selectedSections),
+                PeriodType   = period.PeriodType,
+                ReportDate   = period.RangeText,
+                Success      = false,
+                ErrorMessage = ex.Message,
+                SentBy       = sentBy,
+                CreatedBy    = sentBy,
+            });
+            await db.SaveChangesAsync();
             return StatusCode(502, new { message = $"Không thể gửi email: {ex.Message}" });
         }
+    }
+
+    [HttpGet("history")]
+    public async Task<IActionResult> GetHistory([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    {
+        var q = db.ReportSendHistories.AsNoTracking().OrderByDescending(h => h.CreatedAt);
+        var total = await q.CountAsync();
+        var items = await q
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(h => new
+            {
+                h.Id,
+                h.Recipients,
+                h.Sections,
+                h.PeriodType,
+                h.ReportDate,
+                h.Success,
+                h.ErrorMessage,
+                h.SentBy,
+                h.CreatedAt,
+            })
+            .ToListAsync();
+
+        return Ok(new { total, page, pageSize, items });
     }
 
     [HttpGet("email-schedule")]

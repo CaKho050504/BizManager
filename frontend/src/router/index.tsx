@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
-import AppLayout from '../components/layout/AppLayout'
+import AppLayout from '../components/layout'
 import LoginPage from '../features/auth/LoginPage'
 import GoogleCallbackPage from '../features/auth/GoogleCallbackPage'
 import DashboardPage from '../features/dashboard/DashboardPage'
@@ -12,6 +12,7 @@ import ReportPage from '../features/report/ReportPage'
 import ProfilePage from '../features/profile/ProfilePage'
 import ContractPage from '../features/contract/ContractPage'
 import AdminPermissionPage from '../features/admin/AdminPermissionPage'
+import FollowUpPage from '../features/followup/FollowUpPage'
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -32,8 +33,10 @@ export const router = createBrowserRouter([
       { path: 'seo/keywords', element: <SeoKeywordPage /> },
       { path: 'seo/articles', element: <SeoArticlePage /> },
       { path: 'territories', element: <TerritoryPage /> },
-      { path: 'reports', element: <ReportPage /> },
+      { path: 'reports', element: <Navigate to="/reports/overview" replace /> },
+      { path: 'reports/:section', element: <ReportPage /> },
       { path: 'admin/permissions', element: <AdminPermissionPage /> },
+      { path: 'follow-ups', element: <FollowUpPage /> },
       { path: 'profile', element: <ProfilePage /> },
     ],
   },

@@ -96,13 +96,15 @@ public class CustomerController(AppDbContext db) : ControllerBase
         return Ok(new { total, page, pageSize, items });
     }
 
-    // ── GET: Lấy chi tiết khách hàng kèm danh sách liên hệ & hoạt động ────────────
+    // ── GET: Lấy chi tiết khách hàng kèm liên hệ, hoạt động, hợp đồng ────────────
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id)
     {
         var customer = await db.Customers
             .Include(c => c.Contacts)
             .Include(c => c.Activities.OrderByDescending(a => a.ActivityDate).ThenByDescending(a => a.CreatedAt))
+            .Include(c => c.Contracts.OrderByDescending(ct => ct.CreatedAt))
+                .ThenInclude(ct => ct.ContractType)
             .Where(c => c.Id == id)
             .FirstOrDefaultAsync();
 
@@ -136,27 +138,141 @@ public class CustomerController(AppDbContext db) : ControllerBase
             customer.ModifiedAt,
             contacts = customer.Contacts.Select(ct => new
             {
-                ct.Id,
-                ct.FullName,
-                ct.Title,
-                ct.Department,
-                ct.Phone,
-                ct.Email,
-                ct.IsPrimary,
-                ct.Note
+                ct.Id, ct.FullName, ct.Title, ct.Department,
+                ct.Phone, ct.Email, ct.IsPrimary, ct.Note
             }),
             activities = customer.Activities.Select(act => new
             {
-                act.Id,
-                act.ActivityType,
-                act.Subject,
-                act.Content,
-                act.ActivityDate,
-                act.Outcome,
-                act.NextFollowUpDate,
-                act.CreatedAt
+                act.Id, act.ActivityType, act.Subject, act.Content,
+                act.ActivityDate, act.Outcome, act.NextFollowUpDate, act.CreatedAt
+            }),
+            contracts = customer.Contracts.Select(ct => new
+            {
+                ct.Id, ct.Code, ct.Name, ct.StartDate, ct.EndDate,
+                ct.Value, ct.TotalValue, status = ct.Status.ToString(),
+                contractType = ct.ContractType.Name,
+                ct.SignedDate, ct.CreatedAt
             })
         });
+    }
+
+    // ── Contacts ──────────────────────────────────────────────────────────────────
+
+    [HttpPost("{id:guid}/contacts")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> AddContact(Guid id, [FromBody] ContactUpsertDto dto)
+    {
+        if (!await db.Customers.AnyAsync(c => c.Id == id)) return NotFound();
+        var username = User.Identity?.Name ?? "system";
+
+        if (dto.IsPrimary)
+            await db.CustomerContacts.Where(c => c.CustomerId == id && c.IsPrimary)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsPrimary, false));
+
+        var contact = new CustomerContact
+        {
+            CustomerId = id,
+            FullName = dto.FullName.Trim(),
+            Title = dto.Title?.Trim(),
+            Department = dto.Department?.Trim(),
+            Phone = dto.Phone?.Trim(),
+            Email = dto.Email?.Trim(),
+            IsPrimary = dto.IsPrimary,
+            Note = dto.Note?.Trim(),
+            CreatedBy = username
+        };
+        db.CustomerContacts.Add(contact);
+        await db.SaveChangesAsync();
+
+        return Ok(new { contact.Id, contact.FullName, contact.Title, contact.Department, contact.Phone, contact.Email, contact.IsPrimary, contact.Note });
+    }
+
+    [HttpPut("{id:guid}/contacts/{contactId:guid}")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> UpdateContact(Guid id, Guid contactId, [FromBody] ContactUpsertDto dto)
+    {
+        var contact = await db.CustomerContacts.FirstOrDefaultAsync(c => c.Id == contactId && c.CustomerId == id);
+        if (contact == null) return NotFound();
+        var username = User.Identity?.Name ?? "system";
+
+        if (dto.IsPrimary && !contact.IsPrimary)
+            await db.CustomerContacts.Where(c => c.CustomerId == id && c.IsPrimary && c.Id != contactId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsPrimary, false));
+
+        contact.FullName = dto.FullName.Trim();
+        contact.Title = dto.Title?.Trim();
+        contact.Department = dto.Department?.Trim();
+        contact.Phone = dto.Phone?.Trim();
+        contact.Email = dto.Email?.Trim();
+        contact.IsPrimary = dto.IsPrimary;
+        contact.Note = dto.Note?.Trim();
+        contact.ModifiedAt = DateTime.UtcNow;
+        contact.ModifiedBy = username;
+
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpDelete("{id:guid}/contacts/{contactId:guid}")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> DeleteContact(Guid id, Guid contactId)
+    {
+        var contact = await db.CustomerContacts.FirstOrDefaultAsync(c => c.Id == contactId && c.CustomerId == id);
+        if (contact == null) return NotFound();
+        db.CustomerContacts.Remove(contact);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpPut("{id:guid}/contacts/{contactId:guid}/primary")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> SetPrimaryContact(Guid id, Guid contactId)
+    {
+        var contacts = await db.CustomerContacts.Where(c => c.CustomerId == id).ToListAsync();
+        if (!contacts.Any(c => c.Id == contactId)) return NotFound();
+        var username = User.Identity?.Name ?? "system";
+        foreach (var c in contacts)
+        {
+            c.IsPrimary = c.Id == contactId;
+            c.ModifiedAt = DateTime.UtcNow;
+            c.ModifiedBy = username;
+        }
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // ── Activities ────────────────────────────────────────────────────────────────
+
+    [HttpPut("{id:guid}/activities/{activityId:guid}")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> UpdateActivity(Guid id, Guid activityId, [FromBody] CustomerActivityCreateDto dto)
+    {
+        var activity = await db.CustomerActivities.FirstOrDefaultAsync(a => a.Id == activityId && a.CustomerId == id);
+        if (activity == null) return NotFound();
+        var username = User.Identity?.Name ?? "system";
+
+        activity.ActivityType = dto.ActivityType.Trim();
+        activity.Subject = dto.Subject.Trim();
+        activity.Content = dto.Content?.Trim();
+        activity.ActivityDate = dto.ActivityDate ?? activity.ActivityDate;
+        activity.Outcome = dto.Outcome?.Trim();
+        activity.NextFollowUpDate = dto.NextFollowUpDate;
+        activity.ModifiedAt = DateTime.UtcNow;
+        activity.ModifiedBy = username;
+
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpDelete("{id:guid}/activities/{activityId:guid}")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> DeleteActivity(Guid id, Guid activityId)
+    {
+        var activity = await db.CustomerActivities.FirstOrDefaultAsync(a => a.Id == activityId && a.CustomerId == id);
+        if (activity == null) return NotFound();
+        db.CustomerActivities.Remove(activity);
+        await db.SaveChangesAsync();
+        return NoContent();
     }
 
     // ── POST: Tạo mới khách hàng ─────────────────────────────────────────────────
@@ -322,6 +438,73 @@ public class CustomerController(AppDbContext db) : ControllerBase
             activity.CreatedAt
         });
     }
+
+    // ── Follow-ups ────────────────────────────────────────────────────────────────
+
+    [HttpGet("/api/follow-ups")]
+    [RequirePermission("customer.view")]
+    public async Task<IActionResult> GetFollowUps(
+        [FromQuery] string? filter, // "today" | "overdue" | "week" | "all"
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var now = DateTime.UtcNow;
+        var todayStart = now.Date;
+        var todayEnd   = todayStart.AddDays(1);
+        var weekEnd    = todayStart.AddDays(7);
+
+        var q = db.CustomerActivities
+            .Include(a => a.Customer)
+            .Where(a => a.NextFollowUpDate.HasValue);
+
+        q = filter switch
+        {
+            "today"   => q.Where(a => a.NextFollowUpDate >= todayStart && a.NextFollowUpDate < todayEnd),
+            "overdue" => q.Where(a => a.NextFollowUpDate < todayStart),
+            "week"    => q.Where(a => a.NextFollowUpDate >= todayStart && a.NextFollowUpDate < weekEnd),
+            _         => q,
+        };
+
+        var total = await q.CountAsync();
+        var items = await q
+            .OrderBy(a => a.NextFollowUpDate)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(a => new
+            {
+                a.Id,
+                a.ActivityType,
+                a.Subject,
+                a.Content,
+                a.Outcome,
+                a.ActivityDate,
+                a.NextFollowUpDate,
+                customerId   = a.CustomerId,
+                customerCode = a.Customer.Code,
+                customerName = a.Customer.Name,
+            })
+            .ToListAsync();
+
+        var overdueCount = await db.CustomerActivities
+            .CountAsync(a => a.NextFollowUpDate.HasValue && a.NextFollowUpDate < todayStart);
+        var todayCount = await db.CustomerActivities
+            .CountAsync(a => a.NextFollowUpDate.HasValue && a.NextFollowUpDate >= todayStart && a.NextFollowUpDate < todayEnd);
+
+        return Ok(new { total, page, pageSize, items, overdueCount, todayCount });
+    }
+
+    [HttpDelete("/api/follow-ups/{activityId:guid}/dismiss")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> DismissFollowUp(Guid activityId)
+    {
+        var activity = await db.CustomerActivities.FindAsync(activityId);
+        if (activity == null) return NotFound();
+        activity.NextFollowUpDate = null;
+        activity.ModifiedAt = DateTime.UtcNow;
+        activity.ModifiedBy = User.Identity?.Name ?? "system";
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
 }
 
 // ── DTOs ───────────────────────────────────────────────────────────────────────
@@ -359,4 +542,14 @@ public record CustomerActivityCreateDto(
     DateTime? ActivityDate,
     string? Outcome,
     DateTime? NextFollowUpDate
+);
+
+public record ContactUpsertDto(
+    string FullName,
+    string? Title,
+    string? Department,
+    string? Phone,
+    string? Email,
+    bool IsPrimary,
+    string? Note
 );

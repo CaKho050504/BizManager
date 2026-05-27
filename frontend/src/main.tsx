@@ -5,8 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, ConfigProvider, theme } from 'antd'
 import viVN from 'antd/locale/vi_VN'
 import { router } from './router'
+import { brand } from './config/brand'
 import { useThemeStore } from './store/themeStore'
 import './style.css'
+
+const favicon = document.querySelector<HTMLLinkElement>("link[rel='icon']")
+if (favicon) favicon.href = brand.faviconSrc
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },

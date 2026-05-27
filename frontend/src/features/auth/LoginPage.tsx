@@ -1,4 +1,4 @@
-import { App, Button, Card, Divider, Form, Input } from 'antd'
+import { App, Button, Form, Input } from 'antd'
 import {
   EyeInvisibleOutlined,
   EyeTwoTone,
@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
+import { brand } from '../../config/brand'
 import api from '../../lib/axios'
 import { useAuthStore } from '../../store/authStore'
 
@@ -32,7 +33,7 @@ export default function LoginPage() {
       localStorage.setItem('refreshToken', data.refreshToken)
       navigate('/')
     },
-    onError: () => message.error('Ten dang nhap hoac mat khau khong dung'),
+    onError: () => message.error('Tên đăng nhập hoặc mật khẩu không đúng'),
   })
 
   const handleGoogleLogin = () => {
@@ -40,79 +41,71 @@ export default function LoginPage() {
   }
 
   return (
-    <div
-      className="login-page"
-      style={{
-        alignItems: 'center',
-        background:
-          'radial-gradient(circle at 20% 15%, rgba(20, 184, 166, 0.22), transparent 32%), linear-gradient(135deg, #0f172a 0%, #123b63 52%, #0e7490 100%)',
-        display: 'flex',
-        justifyContent: 'center',
-        minHeight: '100vh',
-        padding: 16,
-      }}
-    >
-      <Card title="BizManager - Dang nhap" style={{ maxWidth: '100%', width: 400 }}>
-        <Button
-          block
-          disabled={isPending}
-          icon={<GoogleOutlined />}
-          onClick={handleGoogleLogin}
-          size="large"
-          style={{
-            background: '#dc2626',
-            borderColor: '#dc2626',
-            color: '#fff',
-            fontWeight: 600,
-            marginBottom: 16,
-          }}
-        >
-          Dang nhap nhanh: Google
-        </Button>
-
-        <Divider plain>hoac</Divider>
+    <div className="login-page">
+      <div className="login-panel">
+        <h1 className="login-title">BizManager - Đăng nhập</h1>
+        <img className="login-logo" src={brand.logoSrc} alt={brand.logoAlt} />
 
         <Form layout="vertical" onFinish={(values: LoginForm) => mutate(values)}>
           <Form.Item
             name="username"
             rules={[
-              { required: true, message: 'Vui long nhap ten dang nhap hoac email' },
+              { required: true, message: 'Vui lòng nhập tên đăng nhập hoặc email' },
               {
                 validator: (_, value?: string) => {
                   if (!value || !value.includes('@')) return Promise.resolve()
                   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
                   return emailPattern.test(value)
                     ? Promise.resolve()
-                    : Promise.reject(new Error('Email khong dung dinh dang'))
+                    : Promise.reject(new Error('Email không đúng định dạng'))
                 },
               },
             ]}
           >
             <Input
               autoComplete="username"
+              className="login-input"
               disabled={isPending}
-              placeholder="Ten dang nhap hoac email"
+              placeholder="Tên đăng nhập hoặc email"
               prefix={<UserOutlined />}
               size="large"
             />
           </Form.Item>
 
-          <Form.Item name="password" rules={[{ required: true, message: 'Vui long nhap mat khau' }]}>
+          <Form.Item name="password" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}>
             <Input.Password
               autoComplete="current-password"
+              className="login-input"
               disabled={isPending}
               iconRender={(visible) => (visible ? <EyeTwoTone /> : <EyeInvisibleOutlined />)}
-              placeholder="Mat khau"
+              placeholder="Mật khẩu"
               prefix={<LockOutlined />}
               size="large"
             />
           </Form.Item>
 
-          <Button block htmlType="submit" loading={isPending} size="large" type="primary">
-            Dang nhap
+          <Button block className="login-submit" htmlType="submit" loading={isPending} size="large" type="primary">
+            Đăng nhập
           </Button>
         </Form>
-      </Card>
+
+        <div className="login-divider">
+          <span />
+          <strong>Hoặc</strong>
+          <span />
+        </div>
+
+        <Button
+          block
+          className="login-google"
+          disabled={isPending}
+          icon={<GoogleOutlined />}
+          onClick={handleGoogleLogin}
+          size="large"
+        >
+          Đăng Nhập Google
+        </Button>
+      </div>
     </div>
   )
 }

@@ -243,6 +243,60 @@ public class ContractController(AppDbContext db) : ControllerBase
         return Ok(types);
     }
 
+    [HttpPost("types")]
+    [RequirePermission("contract.create")]
+    public async Task<IActionResult> CreateType([FromBody] ContractTypeUpsertDto dto)
+    {
+        var name = dto.Name.Trim();
+        if (await db.ContractTypes.AnyAsync(t => t.Name == name))
+            return BadRequest(new { message = "Tên loại hợp đồng đã tồn tại." });
+
+        var type = new ContractType
+        {
+            Name = name,
+            Description = dto.Description?.Trim(),
+            CreatedBy = User.Identity?.Name ?? "system"
+        };
+        db.ContractTypes.Add(type);
+        await db.SaveChangesAsync();
+        return Ok(new { type.Id, type.Name, type.Description });
+    }
+
+    [HttpPut("types/{typeId:guid}")]
+    [RequirePermission("contract.edit")]
+    public async Task<IActionResult> UpdateType(Guid typeId, [FromBody] ContractTypeUpsertDto dto)
+    {
+        var type = await db.ContractTypes.FindAsync(typeId);
+        if (type == null) return NotFound();
+
+        var name = dto.Name.Trim();
+        if (await db.ContractTypes.AnyAsync(t => t.Id != typeId && t.Name == name))
+            return BadRequest(new { message = "Tên loại hợp đồng đã tồn tại." });
+
+        type.Name = name;
+        type.Description = dto.Description?.Trim();
+        type.ModifiedAt = DateTime.UtcNow;
+        type.ModifiedBy = User.Identity?.Name ?? "system";
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpDelete("types/{typeId:guid}")]
+    [RequirePermission("contract.delete")]
+    public async Task<IActionResult> DeleteType(Guid typeId)
+    {
+        var type = await db.ContractTypes
+            .Include(t => t.Contracts)
+            .FirstOrDefaultAsync(t => t.Id == typeId);
+        if (type == null) return NotFound();
+        if (type.Contracts.Count > 0)
+            return BadRequest(new { message = "Loại hợp đồng đang được sử dụng, không thể xóa." });
+
+        db.ContractTypes.Remove(type);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
     [HttpPost("{id:guid}/signature")]
     [RequirePermission("contract.edit")]
     public async Task<IActionResult> SaveSignature(Guid id, [FromBody] SaveSignatureDto dto)
@@ -324,3 +378,5 @@ public class ContractUpsertDto
 }
 
 public record ContractStatusDto(string Status);
+
+public record ContractTypeUpsertDto(string Name, string? Description);
