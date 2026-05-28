@@ -6,6 +6,9 @@ interface AuthUser {
   fullName: string
   email: string
   role: string
+  phone?: string | null
+  avatarUrl?: string | null
+  customerId?: string | null
 }
 
 interface AuthState {
@@ -13,6 +16,7 @@ interface AuthState {
   accessToken: string | null
   refreshToken: string | null
   setAuth: (user: AuthUser, accessToken: string, refreshToken: string) => void
+  updateUser: (user: Partial<AuthUser>) => void
   clearAuth: () => void
   isAuthenticated: () => boolean
 }
@@ -25,6 +29,9 @@ export const useAuthStore = create<AuthState>()(
       refreshToken: null,
       setAuth: (user, accessToken, refreshToken) =>
         set({ user, accessToken, refreshToken }),
+      updateUser: (user) => set((state) => ({
+        user: state.user ? { ...state.user, ...user } : state.user,
+      })),
       clearAuth: () => set({ user: null, accessToken: null, refreshToken: null }),
       isAuthenticated: () => !!get().accessToken,
     }),

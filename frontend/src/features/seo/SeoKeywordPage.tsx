@@ -1,40 +1,564 @@
-import { Table, Button, Tag, Space, Input } from 'antd'
-import { PlusOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import {
+  App, Button, Card, Col, Divider, Form, Input, InputNumber, Modal,
+  Popconfirm, Row, Select, Space, Table, Tag, Tooltip,
+} from 'antd'
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
+import {
+  DeleteOutlined, EditOutlined, FilterOutlined, PlusOutlined,
+  ReloadOutlined, SearchOutlined,
+} from '@ant-design/icons'
+import PageHeader from '../../components/common/PageHeader'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
 
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+type KeywordStatus = 'Active' | 'Paused' | 'Archived'
+type SortValue = 'created-desc' | 'created-asc' | 'keyword-asc' | 'keyword-desc'
+
+interface SeoCategory { id: string; name: string; slug: string }
+
+interface SeoKeyword {
+  id: string
+  keyword: string
+  searchVolume?: number
+  difficulty?: number
+  currentRanking?: number
+  targetUrl?: string
+  language?: string
+  priority: number
+  status: KeywordStatus
+  tags?: string
+  note?: string
+  category?: SeoCategory | null
+  createdAt: string
+}
+
+interface KeywordFormValues {
+  keyword: string
+  searchVolume?: number
+  difficulty?: number
+  currentRanking?: number
+  targetUrl?: string
+  language?: string
+  priority?: number
+  status?: KeywordStatus
+  tags?: string
+  note?: string
+  categoryId?: string
+}
+
+interface AdvancedFilter {
+  search: string
+  status?: KeywordStatus
+  categoryId?: string
+  minVolume?: number
+  maxVolume?: number
+  minDifficulty?: number
+  maxDifficulty?: number
+  minRanking?: number
+  maxRanking?: number
+  sort?: SortValue
+}
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const STATUS_OPTIONS = [
+  { value: 'Active',   label: 'Đang chạy' },
+  { value: 'Paused',  label: 'Tạm dừng' },
+  { value: 'Archived', label: 'Lưu trữ' },
+]
+
+const STATUS_COLOR: Record<KeywordStatus, string> = {
+  Active: 'green', Paused: 'orange', Archived: 'default',
+}
+
+const STATUS_LABEL: Record<KeywordStatus, string> = {
+  Active: 'Đang chạy', Paused: 'Tạm dừng', Archived: 'Lưu trữ',
+}
+
+const SORT_OPTIONS = [
+  { value: 'created-desc', label: 'Mới nhất trước' },
+  { value: 'created-asc', label: 'Cũ nhất trước' },
+  { value: 'keyword-asc', label: 'Từ khóa A-Z' },
+  { value: 'keyword-desc', label: 'Từ khóa Z-A' },
+]
+
+const EMPTY_FILTER: AdvancedFilter = { search: '', sort: 'created-desc' }
+
+function countActiveFilters(f: AdvancedFilter) {
+  return [f.status, f.categoryId, f.minVolume, f.maxVolume,
+    f.minDifficulty, f.maxDifficulty, f.minRanking, f.maxRanking,
+  ].filter(v => v != null && v !== '').length
+}
+
+
+// ── Main component ────────────────────────────────────────────────────────────
+
 export default function SeoKeywordPage() {
-  const { data, isLoading } = useQuery({
-    queryKey: ['seo-keywords'],
-    queryFn: () => api.get('/seo/keywords').then(r => r.data),
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const [form] = Form.useForm<KeywordFormValues>()
+  const [filterForm] = Form.useForm<AdvancedFilter>()
+
+  const [filter, setFilter]         = useState<AdvancedFilter>(EMPTY_FILTER)
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [page, setPage]             = useState(1)
+  const [pageSize, setPageSize]     = useState(20)
+  const [editing, setEditing]       = useState<SeoKeyword | null>(null)
+  const [modalOpen, setModalOpen]   = useState(false)
+
+  // Extra categories created inline (not yet refetched)
+  const [extraCats, setExtraCats]   = useState<SeoCategory[]>([])
+
+  const activeFilterCount = countActiveFilters(filter)
+  const [sortBy, sortDir] = (filter.sort ?? 'created-desc').split('-')
+
+  // ── Queries ────────────────────────────────────────────────────────────────
+
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['seo-keywords', filter, page, pageSize],
+    queryFn: () => api.get('/seo/keywords', {
+      params: {
+        search:        filter.search || undefined,
+        status:        filter.status,
+        categoryId:    filter.categoryId,
+        minVolume:     filter.minVolume,
+        maxVolume:     filter.maxVolume,
+        minDifficulty: filter.minDifficulty,
+        maxDifficulty: filter.maxDifficulty,
+        minRanking:    filter.minRanking,
+         maxRanking:    filter.maxRanking,
+         sortBy,
+         sortDir,
+         page, pageSize,
+      },
+    }).then(r => r.data as { total: number; items: SeoKeyword[] }),
   })
 
-  const columns = [
-    { title: 'Từ khóa', dataIndex: 'keyword' },
-    { title: 'Search Volume', dataIndex: 'searchVolume', width: 140 },
-    { title: 'Độ khó', dataIndex: 'difficulty', width: 100 },
+  const { data: fetchedCats = [], refetch: refetchCats } = useQuery({
+    queryKey: ['seo-categories'],
+    queryFn: () => api.get('/seo/keywords/categories').then(r => r.data as SeoCategory[]),
+    staleTime: 300_000,
+  })
+
+  const categories = useMemo(() => {
+    const ids = new Set(fetchedCats.map(c => c.id))
+    return [...fetchedCats, ...extraCats.filter(c => !ids.has(c.id))]
+  }, [fetchedCats, extraCats])
+
+  // ── Mutations ──────────────────────────────────────────────────────────────
+
+  const saveMutation = useMutation({
+    mutationFn: (values: KeywordFormValues) => {
+      const payload = {
+        ...values,
+        keyword:    values.keyword.trim(),
+        language:   values.language || 'vi',
+        priority:   values.priority ?? 0,
+        status:     values.status ?? 'Active',
+        categoryId: values.categoryId || null,
+      }
+      return editing
+        ? api.put(`/seo/keywords/${editing.id}`, payload)
+        : api.post('/seo/keywords', payload)
+    },
+    onSuccess: async () => {
+      message.success(editing ? 'Đã cập nhật từ khóa' : 'Đã thêm từ khóa')
+      setModalOpen(false)
+      setEditing(null)
+      form.resetFields()
+      await queryClient.invalidateQueries({ queryKey: ['seo-keywords'] })
+      refetchCats()
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/seo/keywords/${id}`),
+    onSuccess: async () => {
+      message.success('Đã xóa từ khóa')
+      await queryClient.invalidateQueries({ queryKey: ['seo-keywords'] })
+    },
+  })
+
+  // ── Handlers ──────────────────────────────────────────────────────────────
+
+  function applyFilter(vals: AdvancedFilter) {
+    setFilter(vals)
+    setPage(1)
+  }
+
+  function resetFilter() {
+    filterForm.resetFields()
+    setFilter(EMPTY_FILTER)
+    setPage(1)
+  }
+
+  function openCreate() {
+    setEditing(null)
+    form.resetFields()
+    form.setFieldsValue({ status: 'Active', language: 'vi', priority: 0 })
+    setModalOpen(true)
+  }
+
+  function openEdit(record: SeoKeyword) {
+    setEditing(record)
+    form.setFieldsValue({
+      keyword:        record.keyword,
+      searchVolume:   record.searchVolume,
+      difficulty:     record.difficulty,
+      currentRanking: record.currentRanking,
+      targetUrl:      record.targetUrl,
+      language:       record.language ?? 'vi',
+      priority:       record.priority,
+      status:         record.status,
+      tags:           record.tags,
+      note:           record.note,
+      categoryId:     record.category?.id,
+    })
+    setModalOpen(true)
+  }
+
+  // ── Columns ────────────────────────────────────────────────────────────────
+
+  const columns: ColumnsType<SeoKeyword> = [
     {
-      title: 'Trạng thái', dataIndex: 'status',
-      render: (v: string) => <Tag color={v === 'Active' ? 'green' : 'orange'}>{v}</Tag>
+      title: 'STT', width: 56, align: 'center',
+      render: (_v, _r, index) => (page - 1) * pageSize + index + 1,
     },
     {
-      title: '', key: 'action',
-      render: () => (
-        <Space>
-          <Button size="small" icon={<ThunderboltOutlined />} type="primary">Sinh bài AI</Button>
-          <Button size="small">Sửa</Button>
+      title: 'Từ khóa', dataIndex: 'keyword',
+      render: (value, record) => (
+        <Space direction="vertical" size={0}>
+          <strong>{value}</strong>
+          {record.targetUrl && <span style={{ color: '#8c8c8c', fontSize: 12 }}>{record.targetUrl}</span>}
         </Space>
-      )
+      ),
+    },
+    { title: 'Nhóm', dataIndex: ['category', 'name'], width: 160, render: v => v ? <Tag>{v}</Tag> : '-' },
+    { title: 'Volume', dataIndex: 'searchVolume', width: 100, align: 'right', render: v => v?.toLocaleString('vi') ?? '-' },
+    { title: 'Độ khó', dataIndex: 'difficulty', width: 80, align: 'right', render: v => v ?? '-' },
+    {
+      title: 'Top', dataIndex: 'currentRanking', width: 80, align: 'right',
+      render: (v?: number) => {
+        if (v == null) return '-'
+        const color = v <= 3 ? 'gold' : v <= 10 ? 'green' : v <= 20 ? 'blue' : 'default'
+        return <Tag color={color}>#{v}</Tag>
+      },
+    },
+    {
+      title: 'Trạng thái', dataIndex: 'status', width: 120,
+      render: (v: KeywordStatus) => <Tag color={STATUS_COLOR[v]}>{STATUS_LABEL[v]}</Tag>,
+    },
+    {
+      title: '', key: 'action', width: 100,
+      render: (_, record) => (
+        <Space>
+          <Tooltip title="Sửa">
+            <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(record)} />
+          </Tooltip>
+          <Popconfirm
+            title="Xóa từ khóa?"
+            description="Dữ liệu liên quan có thể bị ảnh hưởng."
+            okText="Xóa" cancelText="Hủy" okButtonProps={{ danger: true }}
+            onConfirm={() => deleteMutation.mutate(record.id)}
+          >
+            <Button size="small" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
+      ),
     },
   ]
 
+  // ── Render ─────────────────────────────────────────────────────────────────
+
   return (
     <>
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Input prefix={<SearchOutlined />} placeholder="Tìm từ khóa..." style={{ width: 280 }} />
-        <Button type="primary" icon={<PlusOutlined />}>Thêm từ khóa</Button>
-      </Space>
-      <Table rowKey="id" columns={columns} dataSource={data?.items ?? []} loading={isLoading} pagination={{ pageSize: 20 }} />
+      <PageHeader
+        title="Từ khóa SEO"
+        breadcrumbs={[{ title: 'SEO' }, { title: 'Từ khóa' }]}
+        actions={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={() => refetch()} />
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+              Thêm từ khóa
+            </Button>
+          </>
+        }
+      >
+        {/* ── Search + Advanced filter ── */}
+        <Form
+          form={filterForm}
+          initialValues={EMPTY_FILTER}
+          onFinish={applyFilter}
+        >
+          {/* Row 1: quick search */}
+          <Space wrap style={{ marginBottom: showAdvanced ? 12 : 0 }}>
+            <Form.Item name="search" noStyle>
+              <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder="Tìm từ khóa..."
+                style={{ width: '100%', minWidth: 200, maxWidth: 280 }}
+                onPressEnter={() => filterForm.submit()}
+                onChange={e => { if (!e.target.value) filterForm.submit() }}
+              />
+            </Form.Item>
+            <Form.Item name="status" noStyle>
+              <Select
+                allowClear
+                placeholder="Trạng thái"
+                options={STATUS_OPTIONS}
+                style={{ width: 150 }}
+                onChange={() => filterForm.submit()}
+              />
+            </Form.Item>
+            <Form.Item name="sort" noStyle>
+              <Select
+                options={SORT_OPTIONS}
+                style={{ width: 170 }}
+                onChange={() => filterForm.submit()}
+              />
+            </Form.Item>
+            <Button
+              icon={<FilterOutlined />}
+              onClick={() => setShowAdvanced(v => !v)}
+              type={showAdvanced || activeFilterCount > 0 ? 'primary' : 'default'}
+              ghost={showAdvanced || activeFilterCount > 0}
+            >
+              Nâng cao {activeFilterCount > 0 && `(${activeFilterCount})`}
+            </Button>
+            {activeFilterCount > 0 && (
+              <Button onClick={resetFilter}>Xóa bộ lọc</Button>
+            )}
+          </Space>
+
+          {/* Row 2: advanced filters (collapsible) */}
+          {showAdvanced && (
+            <Card
+              size="small"
+              style={{ marginTop: 0, background: '#fafafa' }}
+              styles={{ body: { padding: '12px 16px' } }}
+            >
+              <Row gutter={[12, 12]} align="bottom">
+                <Col xs={24} sm={12} lg={6}>
+                  <Form.Item name="categoryId" label="Nhóm" style={{ marginBottom: 0 }}>
+                    <Select
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      placeholder="Tất cả nhóm"
+                      options={categories.map(c => ({ value: c.id, label: c.name }))}
+                      onChange={() => filterForm.submit()}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} lg={6}>
+                  <Form.Item label="Search Volume" style={{ marginBottom: 0 }}>
+                    <Space.Compact style={{ width: '100%' }}>
+                      <Form.Item name="minVolume" noStyle>
+                        <InputNumber placeholder="Từ" min={0} style={{ width: '50%' }} onChange={() => filterForm.submit()} />
+                      </Form.Item>
+                      <Form.Item name="maxVolume" noStyle>
+                        <InputNumber placeholder="Đến" min={0} style={{ width: '50%' }} onChange={() => filterForm.submit()} />
+                      </Form.Item>
+                    </Space.Compact>
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} lg={6}>
+                  <Form.Item label="Độ khó (0–100)" style={{ marginBottom: 0 }}>
+                    <Space.Compact style={{ width: '100%' }}>
+                      <Form.Item name="minDifficulty" noStyle>
+                        <InputNumber placeholder="Từ" min={0} max={100} style={{ width: '50%' }} onChange={() => filterForm.submit()} />
+                      </Form.Item>
+                      <Form.Item name="maxDifficulty" noStyle>
+                        <InputNumber placeholder="Đến" min={0} max={100} style={{ width: '50%' }} onChange={() => filterForm.submit()} />
+                      </Form.Item>
+                    </Space.Compact>
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} lg={6}>
+                  <Form.Item label="Thứ hạng (Top)" style={{ marginBottom: 0 }}>
+                    <Space.Compact style={{ width: '100%' }}>
+                      <Form.Item name="minRanking" noStyle>
+                        <InputNumber placeholder="Từ" min={1} style={{ width: '50%' }} onChange={() => filterForm.submit()} />
+                      </Form.Item>
+                      <Form.Item name="maxRanking" noStyle>
+                        <InputNumber placeholder="Đến" min={1} style={{ width: '50%' }} onChange={() => filterForm.submit()} />
+                      </Form.Item>
+                    </Space.Compact>
+                  </Form.Item>
+                </Col>
+              </Row>
+            </Card>
+          )}
+        </Form>
+      </PageHeader>
+
+      {/* ── Table ── */}
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table
+          rowKey="id"
+          columns={columns}
+          dataSource={data?.items ?? []}
+          loading={isLoading || deleteMutation.isPending}
+          pagination={{
+            current: page, pageSize, total: data?.total ?? 0,
+            showSizeChanger: true,
+            showTotal: t => `${t} từ khóa`,
+          }}
+          onChange={(p: TablePaginationConfig) => {
+            setPage(p.current ?? 1)
+            setPageSize(p.pageSize ?? 20)
+          }}
+        />
+      </Card>
+
+      {/* ── Add / Edit Modal ── */}
+      <Modal
+        title={editing ? 'Sửa từ khóa' : 'Thêm từ khóa'}
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => form.submit()}
+        okText={editing ? 'Cập nhật' : 'Thêm'}
+        confirmLoading={saveMutation.isPending}
+        width={700}
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" onFinish={values => saveMutation.mutate(values)} style={{ marginTop: 8 }}>
+          <Form.Item name="keyword" label="Từ khóa" rules={[{ required: true, message: 'Nhập từ khóa' }]}>
+            <Input maxLength={500} placeholder="vd: đèn led ô tô" />
+          </Form.Item>
+
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item name="categoryId" label="Nhóm">
+                <CategorySelectField
+                  categories={categories}
+                  onCreated={cat => {
+                    setExtraCats(prev => [...prev, cat])
+                    form.setFieldValue('categoryId', cat.id)
+                  }}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Form.Item name="status" label="Trạng thái">
+                <Select options={STATUS_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Form.Item name="language" label="Ngôn ngữ">
+                <Input placeholder="vi" />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Row gutter={12}>
+            <Col xs={12} sm={6}>
+              <Form.Item name="searchVolume" label="Volume">
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="vd: 5000" />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Form.Item name="difficulty" label="Độ khó (0–100)">
+                <InputNumber min={0} max={100} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Form.Item name="currentRanking" label="Thứ hạng">
+                <InputNumber min={1} style={{ width: '100%' }} placeholder="vd: 7" />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Form.Item name="priority" label="Ưu tiên">
+                <InputNumber min={0} max={10} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Form.Item name="targetUrl" label="URL mục tiêu">
+            <Input placeholder="https://..." />
+          </Form.Item>
+          <Form.Item name="tags" label="Tags">
+            <Input placeholder="seo, oto, phu kien" />
+          </Form.Item>
+          <Form.Item name="note" label="Ghi chú" style={{ marginBottom: 0 }}>
+            <Input.TextArea rows={3} />
+          </Form.Item>
+        </Form>
+      </Modal>
     </>
+  )
+}
+
+// ── CategorySelectField: Form.Item compatible wrapper ─────────────────────────
+
+function CategorySelectField({
+  value, onChange, categories, onCreated,
+}: {
+  value?: string
+  onChange?: (v?: string) => void
+  categories: SeoCategory[]
+  onCreated: (cat: SeoCategory) => void
+}) {
+  const { message } = App.useApp()
+  const [newName, setNewName] = useState('')
+  const [creating, setCreating] = useState(false)
+
+  async function handleCreate() {
+    const name = newName.trim()
+    if (!name) return
+    setCreating(true)
+    try {
+      const { data } = await api.post<SeoCategory>('/seo/keywords/categories', { name })
+      onCreated(data)
+      onChange?.(data.id)
+      setNewName('')
+      message.success(`Đã tạo nhóm "${data.name}"`)
+    } catch {
+      message.error('Tạo nhóm thất bại')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    <Select
+      allowClear
+      showSearch
+      optionFilterProp="label"
+      placeholder="Chọn hoặc tạo nhóm mới..."
+      value={value}
+      onChange={onChange}
+      options={categories.map(c => ({ value: c.id, label: c.name }))}
+      dropdownRender={menu => (
+        <>
+          {menu}
+          <Divider style={{ margin: '4px 0' }} />
+          <div style={{ padding: '4px 8px 8px', display: 'flex', gap: 8 }}>
+            <Input
+              size="small"
+              placeholder="Nhập tên nhóm mới..."
+              value={newName}
+              onChange={e => setNewName(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCreate() } }}
+              style={{ flex: 1 }}
+            />
+            <Button
+              size="small"
+              type="primary"
+              icon={<PlusOutlined />}
+              loading={creating}
+              disabled={!newName.trim()}
+              onClick={handleCreate}
+            >
+              Tạo
+            </Button>
+          </div>
+        </>
+      )}
+    />
   )
 }

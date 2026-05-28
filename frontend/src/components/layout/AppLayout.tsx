@@ -1,45 +1,219 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
-  Layout, Menu, Avatar, Dropdown, Badge, Modal,
-  Form, Input, Typography, Space, Divider, theme,
+  Layout, Menu, Avatar, Dropdown, Badge,
+  Typography, Space, theme, Grid, Drawer,
+  Popover, Button, List, Empty, Tag, Tooltip,
 } from 'antd'
 import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,
-  LogoutOutlined, UserOutlined, BellOutlined,
-  EnvironmentOutlined, PhoneOutlined, MailOutlined, SafetyOutlined,
+  LogoutOutlined, UserOutlined, BellOutlined, DeleteOutlined,
+  FileProtectOutlined, FileTextOutlined, SearchOutlined, MenuOutlined,
+  SafetyCertificateOutlined, MoonOutlined, SunOutlined, FieldTimeOutlined,
+  HistoryOutlined, ProjectOutlined, CustomerServiceOutlined,
+  BgColorsOutlined, QuestionCircleOutlined,
 } from '@ant-design/icons'
+import { useThemeStore } from '../../store/themeStore'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import api from '../../lib/axios'
+import { brand } from '../../config/brand'
+import CommandPalette from '../common/CommandPalette'
+import OnboardingTour, { useOnboardingTour } from '../common/OnboardingTour'
+
+interface NotificationItem {
+  id: string
+  title: string
+  content: string
+  type: string
+  isRead: boolean
+  linkUrl?: string
+  createdAt: string
+}
+
+interface NotificationResponse {
+  total: number
+  unread: number
+  items: NotificationItem[]
+}
 
 const { Sider, Header, Content } = Layout
-const { Text, Title } = Typography
+const { Text } = Typography
 
-const menuItems = [
-  { key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
-  { key: '/customers', icon: <TeamOutlined />, label: 'Khách hàng' },
-  {
-    key: 'seo', icon: <GlobalOutlined />, label: 'SEO',
-    children: [
-      { key: '/seo/keywords', label: 'Từ khóa' },
-      { key: '/seo/articles', label: 'Bài viết' },
-    ],
-  },
-  { key: '/territories', icon: <EnvironmentOutlined />, label: 'Vùng / Khu vực' },
-  { key: '/reports', icon: <BarChartOutlined />, label: 'Báo cáo' },
+// ── Navigation config ─────────────────────────────────────────────────────────
+
+interface TopModule {
+  key: string
+  icon: React.ReactNode
+  label: string
+  defaultPath?: string
+}
+
+interface SubItem {
+  key: string
+  icon?: React.ReactNode
+  label: string
+}
+
+const TOP_MODULES: TopModule[] = [
+  { key: '/dashboard', icon: <DashboardOutlined />,        label: 'Tổng quan' },
+  { key: 'crm',        icon: <TeamOutlined />,              label: 'CRM', defaultPath: '/customers' },
+  { key: 'projects',   icon: <ProjectOutlined />,           label: 'Dự án', defaultPath: '/admin/projects' },
+  { key: 'tickets',    icon: <CustomerServiceOutlined />,   label: 'Hỗ trợ', defaultPath: '/admin/tickets' },
+  { key: 'seo',        icon: <GlobalOutlined />,            label: 'SEO', defaultPath: '/seo/keywords' },
+  { key: 'reports',    icon: <BarChartOutlined />,          label: 'Báo cáo', defaultPath: '/reports/overview' },
+  { key: 'admin',      icon: <SafetyCertificateOutlined />, label: 'Quản trị', defaultPath: '/admin/permissions' },
 ]
 
+const PORTAL_TOP_MODULES: TopModule[] = [
+  { key: '/portal/dashboard',  icon: <DashboardOutlined />,       label: 'Tổng quan' },
+  { key: '/portal/projects',   icon: <ProjectOutlined />,         label: 'Dự án' },
+  { key: '/portal/contracts',  icon: <FileProtectOutlined />,     label: 'Hợp đồng' },
+  { key: '/portal/tickets',    icon: <CustomerServiceOutlined />, label: 'Hỗ trợ' },
+]
+
+const SUB_MENUS: Record<string, SubItem[]> = {
+  crm: [
+    { key: '/customers',  icon: <TeamOutlined />,        label: 'Khách hàng' },
+    { key: '/contracts',  icon: <FileProtectOutlined />, label: 'Hợp đồng' },
+    { key: '/follow-ups', icon: <FieldTimeOutlined />,   label: 'Công việc' },
+  ],
+  seo: [
+    { key: '/seo/keywords', icon: <SearchOutlined />,    label: 'Từ khóa' },
+    { key: '/seo/articles', icon: <FileTextOutlined />,  label: 'Bài viết' },
+  ],
+  reports: [
+    { key: '/reports/overview',  icon: <BarChartOutlined />,    label: 'Tổng quan' },
+    { key: '/reports/customers', icon: <TeamOutlined />,        label: 'Khách hàng' },
+    { key: '/reports/contracts', icon: <FileProtectOutlined />, label: 'Hợp đồng' },
+    { key: '/reports/seo',       icon: <GlobalOutlined />,      label: 'SEO' },
+    { key: '/reports/leads',     icon: <TeamOutlined />,        label: 'Lead / CRM' },
+    { key: '/reports/history',   icon: <HistoryOutlined />,     label: 'Lịch sử gửi' },
+  ],
+  admin: [
+    { key: '/admin/permissions', icon: <SafetyCertificateOutlined />, label: 'User / Role / Quyền' },
+  ],
+}
+
+function getActiveModule(pathname: string, isPortal: boolean): string {
+  if (isPortal) {
+    if (pathname.startsWith('/portal/projects')) return '/portal/projects'
+    if (pathname.startsWith('/portal/tickets'))  return '/portal/tickets'
+    return '/portal/dashboard'
+  }
+  if (pathname.startsWith('/seo'))        return 'seo'
+  if (pathname.startsWith('/customers'))  return 'crm'
+  if (pathname.startsWith('/contracts'))  return 'crm'
+  if (pathname.startsWith('/follow-ups')) return 'crm'
+  if (pathname.startsWith('/reports'))    return 'reports'
+  if (pathname.startsWith('/admin/projects')) return 'projects'
+  if (pathname.startsWith('/admin/tickets'))  return 'tickets'
+  if (pathname.startsWith('/admin'))      return 'admin'
+  return '/dashboard'
+}
+
+function resolveAvatarUrl(url?: string | null) {
+  if (!url) return undefined
+  if (/^(https?:|data:|blob:)/i.test(url)) return url
+
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined
+  if (!apiBaseUrl || apiBaseUrl.startsWith('/')) return url
+
+  const apiOrigin = new URL(apiBaseUrl).origin
+  return url.startsWith('/') ? `${apiOrigin}${url}` : `${apiOrigin}/${url}`
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
 export default function AppLayout() {
-  const navigate = useNavigate()
+  const navigate   = useNavigate()
   const { pathname } = useLocation()
   const { user, clearAuth } = useAuthStore()
   const { token } = theme.useToken()
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const screens = Grid.useBreakpoint()
+  const queryClient = useQueryClient()
+  const [notificationOpen, setNotificationOpen] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const { isDark, toggleDark, primaryColor, setPrimaryColor } = useThemeStore()
+  const { open: tourOpen, startTour, closeTour } = useOnboardingTour()
+  const [colorPickerOpen, setColorPickerOpen] = useState(false)
 
-  const handleLogout = () => { clearAuth(); navigate('/login') }
+  const COLOR_PRESETS = [
+    { color: '#1677ff', label: 'Xanh dương (mặc định)' },
+    { color: '#52c41a', label: 'Xanh lá' },
+    { color: '#722ed1', label: 'Tím' },
+    { color: '#eb2f96', label: 'Hồng' },
+    { color: '#fa8c16', label: 'Cam' },
+    { color: '#f5222d', label: 'Đỏ' },
+    { color: '#13c2c2', label: 'Ngọc lam' },
+    { color: '#001b31', label: 'Navy' },
+  ]
 
-  const selectedKeys = [pathname]
-  const openKeys = pathname.startsWith('/seo') ? ['seo'] : []
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault()
+        setCommandPaletteOpen(prev => !prev)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  const isMobile = !screens.md   // xs, sm
+  const isTablet = screens.md && !screens.lg
+
+  const isPortal = !!user?.customerId
+  const topModules = isPortal ? PORTAL_TOP_MODULES : TOP_MODULES
+
+  const activeModule  = getActiveModule(pathname, isPortal)
+  const subMenu       = SUB_MENUS[activeModule] ?? []
+  const hasSidebar    = subMenu.length > 0 && !isMobile
+  const SIDEBAR_W     = 200
+  const HEADER_H      = isMobile ? 56 : 72
+
+  const handleLogout = () => {
+    clearAuth()
+    localStorage.removeItem('accessToken')
+    localStorage.removeItem('refreshToken')
+    queryClient.removeQueries({ queryKey: ['profile'] })
+    navigate('/login')
+  }
+
+  const { data: notifications } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => api.get('/notifications', { params: { pageSize: 8 } })
+      .then(r => r.data as NotificationResponse),
+    refetchInterval: 30_000,
+  })
+
+  const refreshNotifications = () =>
+    queryClient.invalidateQueries({ queryKey: ['notifications'] })
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => api.put(`/notifications/${id}/read`),
+    onSuccess: refreshNotifications,
+  })
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => api.put('/notifications/read-all'),
+    onSuccess: refreshNotifications,
+  })
+
+  const deleteNotificationMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/notifications/${id}`),
+    onSuccess: refreshNotifications,
+  })
+
+  const handleNotificationClick = (item: NotificationItem) => {
+    if (!item.isRead) markReadMutation.mutate(item.id)
+    if (item.linkUrl) {
+      setNotificationOpen(false)
+      navigate(item.linkUrl)
+    }
+  }
 
   const avatarLabel = user?.fullName
     ?.split(' ')
@@ -47,197 +221,382 @@ export default function AppLayout() {
     .map(w => w[0])
     .join('')
     .toUpperCase() ?? 'U'
+  const avatarSrc = resolveAvatarUrl(user?.avatarUrl)
+  const avatarNode = avatarSrc ? undefined : avatarLabel
+
+  function handleTopClick(key: string) {
+    const mod = topModules.find(m => m.key === key)
+    if (mod?.defaultPath) navigate(mod.defaultPath)
+    else navigate(key)
+  }
+
+  function handleMobileMenuClick({ key }: { key: string }) {
+    // sub-items start with '/', top modules may not
+    const mod = topModules.find(m => m.key === key)
+    if (mod?.defaultPath) {
+      navigate(mod.defaultPath)
+      setMobileMenuOpen(false)
+    } else if (key.startsWith('/')) {
+      navigate(key)
+      setMobileMenuOpen(false)
+    }
+    // if it's a parent with children (e.g. 'seo'), let the inline menu expand it
+  }
+
+  // Build mobile menu tree (flattened with sub-items as children)
+  const mobileMenuItems = topModules.map(m => {
+    const subs = SUB_MENUS[m.key]
+    if (subs) {
+      return {
+        key: m.key,
+        icon: m.icon,
+        label: m.label,
+        children: subs.map(s => ({ key: s.key, icon: s.icon, label: s.label })),
+      }
+    }
+    return { key: m.key, icon: m.icon, label: m.label }
+  })
+
+  const notificationContent = (
+    <div style={{ width: isMobile ? 300 : 360 }}>
+      <div style={{
+        display: 'flex', alignItems: 'center',
+        justifyContent: 'space-between', marginBottom: 8,
+      }}>
+        <Text strong>Thông báo</Text>
+        <Space size={8}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {notifications?.unread ?? 0} chưa đọc
+          </Text>
+          <Button size="small" type="link"
+            disabled={!notifications?.unread}
+            onClick={() => markAllReadMutation.mutate()}>
+            Đọc tất cả
+          </Button>
+        </Space>
+      </div>
+
+      {notifications?.items?.length ? (
+        <List
+          dataSource={notifications.items}
+          renderItem={item => (
+            <List.Item
+              style={{ padding: '10px 0', cursor: 'pointer', opacity: item.isRead ? 0.72 : 1 }}
+              actions={[
+                <Button key="delete" type="text" size="small" danger icon={<DeleteOutlined />}
+                  onClick={e => { e.stopPropagation(); deleteNotificationMutation.mutate(item.id) }}
+                />,
+              ]}
+              onClick={() => handleNotificationClick(item)}
+            >
+              <List.Item.Meta
+                title={
+                  <Space size={6}>
+                    {!item.isRead && <Badge status="processing" />}
+                    <span>{item.title}</span>
+                    <Tag color={item.type === 'Warning' ? 'orange' : item.type === 'Success' ? 'green' : 'blue'}>
+                      {item.type}
+                    </Tag>
+                  </Space>
+                }
+                description={
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <Text type="secondary" style={{ fontSize: 12 }}>{item.content}</Text>
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(item.createdAt))}
+                    </Text>
+                  </div>
+                }
+              />
+            </List.Item>
+          )}
+        />
+      ) : (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có thông báo" />
+      )}
+    </div>
+  )
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      {/* ── Sidebar ── */}
-      <Sider
-        theme="dark"
-        collapsible
-        collapsed={collapsed}
-        onCollapse={setCollapsed}
-        style={{ position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 100 }}
-      >
+
+      {/* ── Top Navbar ───────────────────────────────────────────────────── */}
+      <Header className="app-shell-header" style={{
+        position: 'fixed',
+        top: 0, left: 0, right: 0,
+        zIndex: 200,
+        height: HEADER_H,
+        padding: isMobile ? '0 12px' : '0 24px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: isMobile ? 8 : 12,
+        background: '#001b31',
+        borderBottom: '1px solid rgba(255,255,255,0.08)',
+      }}>
+
+        {/* Mobile: hamburger button */}
+        {isMobile && (
+          <Button
+            type="text"
+            icon={<MenuOutlined style={{ color: 'rgba(255,255,255,0.85)', fontSize: 18 }} />}
+            onClick={() => setMobileMenuOpen(true)}
+            style={{ padding: '4px 8px', height: 40, flexShrink: 0 }}
+          />
+        )}
+
         {/* Logo */}
         <div
+          className="app-shell-logo"
           onClick={() => navigate('/dashboard')}
+          role="button"
+          aria-label="Về Dashboard"
           style={{
-            cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
-            padding: collapsed ? '18px 0' : '16px 20px',
-            justifyContent: collapsed ? 'center' : 'flex-start',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
-            marginBottom: 4,
+            justifyContent: 'center',
+            cursor: 'pointer',
             userSelect: 'none',
+            marginRight: isMobile ? 0 : 8,
+            flexShrink: 0,
+            height: HEADER_H,
+            width: isMobile ? 'auto' : 164,
           }}
         >
-          <div style={{
-            width: 32, height: 32, borderRadius: 8,
-            background: 'linear-gradient(135deg, #1677ff 0%, #0958d9 100%)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontWeight: 700, color: '#fff', fontSize: 16, flexShrink: 0,
-          }}>
-            B
-          </div>
-          {!collapsed && (
-            <span style={{ color: '#fff', fontWeight: 700, fontSize: 16, letterSpacing: 0.3 }}>
-              BizManager
+          {!logoFailed ? (
+            <img
+              src={brand.logoSrc}
+              alt={brand.logoAlt}
+              onError={() => setLogoFailed(true)}
+              draggable={false}
+              style={{
+                display: 'block',
+                height: isMobile ? 36 : 58,
+                width: isMobile ? 'auto' : 148,
+                objectFit: 'contain',
+              }}
+            />
+          ) : (
+            <span style={{ color: '#fff', fontSize: isMobile ? 15 : 18, fontWeight: 800, letterSpacing: 0.2 }}>
+              {brand.logoAlt}
             </span>
           )}
         </div>
 
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={selectedKeys}
-          defaultOpenKeys={openKeys}
-          items={menuItems}
-          onClick={({ key }) => navigate(key)}
-          style={{ borderRight: 0 }}
-        />
-      </Sider>
+        {/* Desktop/Tablet: Horizontal menu */}
+        {!isMobile && (
+          <Menu
+            className="app-shell-menu"
+            theme="dark"
+            mode="horizontal"
+            selectedKeys={[activeModule]}
+            items={topModules.map(m => ({ key: m.key, icon: m.icon, label: isTablet ? undefined : m.label }))}
+            onClick={({ key }) => handleTopClick(key)}
+            style={{
+              flex: 1,
+              borderBottom: 'none',
+              background: 'transparent',
+              minWidth: 0,
+              lineHeight: `${HEADER_H}px`,
+              height: HEADER_H,
+            }}
+          />
+        )}
 
-      {/* ── Main layout ── */}
-      <Layout style={{ marginLeft: collapsed ? 80 : 200, transition: 'margin-left 0.2s' }}>
-        {/* Header */}
-        <Header style={{
-          background: token.colorBgContainer,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 24px',
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-          position: 'sticky',
-          top: 0,
-          zIndex: 99,
-          boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
-        }}>
-          {/* Breadcrumb / page title placeholder */}
-          <div />
+        {/* Spacer on mobile */}
+        {isMobile && <div style={{ flex: 1 }} />}
 
-          {/* Right actions */}
-          <Space size={16}>
-            {/* Notification bell */}
-            <Badge count={3} size="small">
-              <div
-                onClick={() => navigate('/notifications')}
-                style={{
-                  width: 36, height: 36, borderRadius: '50%',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  cursor: 'pointer', fontSize: 18, color: token.colorTextSecondary,
-                  transition: 'background 0.2s',
-                }}
-                onMouseEnter={e => (e.currentTarget.style.background = token.colorFillSecondary)}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+        {/* Right: dark mode + bell + avatar */}
+        <Space size={isMobile ? 8 : 16} style={{ flexShrink: 0, marginLeft: isMobile ? 0 : 18 }}>
+          <Button
+            type="text"
+            icon={<SearchOutlined style={{ color: 'rgba(255,255,255,0.65)', fontSize: 17 }} />}
+            onClick={() => setCommandPaletteOpen(true)}
+            title="Tìm kiếm nhanh (Ctrl + K)"
+            style={{ padding: '4px 8px', height: 36 }}
+          />
+          {/* Color picker */}
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            open={colorPickerOpen}
+            onOpenChange={setColorPickerOpen}
+            title={<span style={{ fontSize: 13 }}>Màu chủ đạo</span>}
+            content={
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 28px)', gap: 8, padding: '4px 0' }}>
+                {COLOR_PRESETS.map(p => (
+                  <Tooltip key={p.color} title={p.label} placement="top">
+                    <div
+                      onClick={() => { setPrimaryColor(p.color); setColorPickerOpen(false) }}
+                      style={{
+                        width: 28, height: 28,
+                        borderRadius: 6,
+                        background: p.color,
+                        cursor: 'pointer',
+                        border: primaryColor === p.color ? '2px solid #fff' : '2px solid transparent',
+                        boxShadow: primaryColor === p.color ? `0 0 0 2px ${p.color}` : 'none',
+                        transition: 'transform 0.15s',
+                      }}
+                      onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.15)')}
+                      onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+                    />
+                  </Tooltip>
+                ))}
+              </div>
+            }
+          >
+            <Button
+              type="text"
+              icon={<BgColorsOutlined style={{ color: 'rgba(255,255,255,0.65)', fontSize: 17 }} />}
+              title="Đổi màu chủ đạo"
+              style={{ padding: '4px 8px', height: 36 }}
+            />
+          </Popover>
+
+          <Button
+            type="text"
+            icon={isDark
+              ? <SunOutlined style={{ color: '#faad14', fontSize: 17 }} />
+              : <MoonOutlined style={{ color: 'rgba(255,255,255,0.65)', fontSize: 17 }} />
+            }
+            onClick={toggleDark}
+            title={isDark ? 'Chuyển sang sáng' : 'Chuyển sang tối'}
+            style={{ padding: '4px 8px', height: 36 }}
+          />
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            open={notificationOpen}
+            onOpenChange={setNotificationOpen}
+            content={notificationContent}
+          >
+            <Badge count={notifications?.unread ?? 0} size="small">
+              <div style={{
+                width: 36, height: 36, borderRadius: '50%',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'pointer', fontSize: 17, color: 'rgba(255,255,255,0.65)',
+                background: 'rgba(255,255,255,0.05)',
+                transition: 'color 0.2s',
+              }}
+                onMouseEnter={e => (e.currentTarget.style.color = '#fff')}
+                onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.65)')}
               >
                 <BellOutlined />
               </div>
             </Badge>
+          </Popover>
 
-            {/* Avatar dropdown */}
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: 'profile',
-                    icon: <UserOutlined />,
-                    label: 'Trang cá nhân',
-                    onClick: () => setProfileOpen(true),
-                  },
-                  { type: 'divider' },
-                  {
-                    key: 'logout',
-                    icon: <LogoutOutlined />,
-                    label: 'Đăng xuất',
-                    danger: true,
-                    onClick: handleLogout,
-                  },
-                ],
+          <Dropdown
+            placement="bottomRight"
+            arrow
+            menu={{
+              items: [
+                { key: 'profile', icon: <UserOutlined />, label: 'Trang cá nhân', onClick: () => navigate('/profile') },
+                { key: 'tour', icon: <QuestionCircleOutlined />, label: 'Xem lại hướng dẫn', onClick: startTour },
+                { type: 'divider' },
+                { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true, onClick: handleLogout },
+              ],
+            }}
+          >
+            <Space
+              className="app-shell-profile"
+              size={8}
+              style={{
+                cursor: 'pointer',
+                padding: isMobile ? '6px' : '8px 12px',
+                borderRadius: 12,
+                background: 'rgba(255,255,255,0.06)',
+                minWidth: isMobile ? 'unset' : 140,
+                maxWidth: isMobile ? 'unset' : 260,
               }}
-              placement="bottomRight"
-              arrow
             >
-              <Space style={{ cursor: 'pointer' }}>
-                <Avatar
-                  style={{ background: '#1677ff', verticalAlign: 'middle' }}
-                  size={36}
-                >
-                  {avatarLabel}
-                </Avatar>
-                <div style={{ lineHeight: 1.3, display: 'flex', flexDirection: 'column' }}>
-                  <Text strong style={{ fontSize: 13 }}>{user?.fullName}</Text>
-                  <Text type="secondary" style={{ fontSize: 11 }}>{user?.role}</Text>
+              <Avatar key={avatarSrc} src={avatarSrc} style={{ background: '#1677ff', flexShrink: 0 }} size={isMobile ? 32 : 40}>
+                {avatarNode}
+              </Avatar>
+              {!isMobile && (
+                <div style={{ lineHeight: 1.25, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                  <Text ellipsis style={{ fontSize: 13, color: '#fff', fontWeight: 700, maxWidth: 190 }}>{user?.fullName}</Text>
+                  <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>{user?.role}</Text>
                 </div>
-              </Space>
-            </Dropdown>
-          </Space>
-        </Header>
+              )}
+            </Space>
+          </Dropdown>
+        </Space>
+      </Header>
 
-        {/* Content */}
+      {/* ── Mobile nav Drawer ─────────────────────────────────────────────── */}
+      <Drawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        placement="left"
+        styles={{ header: { background: '#001b31', color: '#fff' }, body: { padding: 0, background: '#001b31' }, wrapper: { width: 240 } }}
+        title={<span style={{ color: '#fff', fontWeight: 700 }}>{brand.logoAlt}</span>}
+      >
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[pathname]}
+          defaultOpenKeys={[activeModule]}
+          items={mobileMenuItems}
+          onClick={handleMobileMenuClick}
+          style={{ background: '#001b31', borderRight: 0 }}
+        />
+      </Drawer>
+
+      {/* ── Body (below header) ───────────────────────────────────────────── */}
+      <Layout style={{ marginTop: HEADER_H }}>
+
+        {/* Left secondary sidebar (desktop/tablet only, when module has sub-items) */}
+        {hasSidebar && (
+          <Sider
+            theme="light"
+            width={SIDEBAR_W}
+            style={{
+              position: 'fixed',
+              left: 0,
+              top: HEADER_H,
+              bottom: 0,
+              zIndex: 100,
+              borderRight: `1px solid ${token.colorBorderSecondary}`,
+              background: token.colorBgContainer,
+              overflow: 'auto',
+            }}
+          >
+            <div style={{
+              padding: '16px 20px 8px',
+              fontSize: 11, fontWeight: 700,
+              letterSpacing: 1,
+              color: token.colorTextTertiary,
+              textTransform: 'uppercase',
+            }}>
+              {topModules.find(m => m.key === activeModule)?.label}
+            </div>
+            <Menu
+              mode="inline"
+              selectedKeys={[pathname]}
+              items={subMenu.map(s => ({ key: s.key, icon: s.icon, label: s.label }))}
+              onClick={({ key }) => navigate(key)}
+              style={{ borderRight: 0 }}
+            />
+          </Sider>
+        )}
+
+        {/* Main content */}
         <Content style={{
-          margin: 24,
-          padding: 0,
-          minHeight: 'calc(100vh - 64px - 48px)',
+          marginLeft: hasSidebar ? SIDEBAR_W : 0,
+          transition: 'margin-left 0.2s',
+          padding: isMobile ? 12 : 24,
+          minHeight: `calc(100vh - ${HEADER_H}px)`,
+          background: token.colorBgLayout,
         }}>
           <Outlet />
         </Content>
       </Layout>
 
-      {/* Profile Modal */}
-      <Modal
-        open={profileOpen}
-        onCancel={() => setProfileOpen(false)}
-        footer={null}
-        title="Trang cá nhân"
-        width={460}
-      >
-        <div style={{ textAlign: 'center', padding: '20px 0 16px' }}>
-          <Avatar size={72} style={{ background: '#1677ff', fontSize: 28 }}>
-            {avatarLabel}
-          </Avatar>
-          <Title level={4} style={{ margin: '12px 0 2px' }}>{user?.fullName}</Title>
-          <Text type="secondary">{user?.role}</Text>
-        </div>
-
-        <Divider style={{ margin: '12px 0' }} />
-
-        <Form layout="vertical" style={{ padding: '0 8px' }}>
-          <Form.Item label="Họ và tên">
-            <Input
-              prefix={<UserOutlined style={{ color: token.colorTextTertiary }} />}
-              value={user?.fullName ?? ''}
-              readOnly
-              variant="filled"
-            />
-          </Form.Item>
-          <Form.Item label="Email">
-            <Input
-              prefix={<MailOutlined style={{ color: token.colorTextTertiary }} />}
-              value={user?.email ?? ''}
-              readOnly
-              variant="filled"
-            />
-          </Form.Item>
-          <Form.Item label="Số điện thoại">
-            <Input
-              prefix={<PhoneOutlined style={{ color: token.colorTextTertiary }} />}
-              placeholder="Chưa cập nhật"
-              readOnly
-              variant="filled"
-            />
-          </Form.Item>
-          <Form.Item label="Vai trò">
-            <Input
-              prefix={<SafetyOutlined style={{ color: token.colorTextTertiary }} />}
-              value={user?.role ?? ''}
-              readOnly
-              variant="filled"
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+      />
+      <OnboardingTour open={tourOpen} onClose={closeTour} />
     </Layout>
   )
 }

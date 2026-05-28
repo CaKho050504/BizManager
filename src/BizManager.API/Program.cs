@@ -1,12 +1,15 @@
 using System.Text;
 using BizManager.API.Middleware;
+using BizManager.API.Services;
 using BizManager.Application.Common.Interfaces;
 using BizManager.Infrastructure.Data;
 using BizManager.Infrastructure.Services;
 using BizManager.Infrastructure.Services.AI;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
+using QuestPDF.Infrastructure;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -41,7 +44,15 @@ builder.Services.AddAuthorization();
 
 // DI
 builder.Services.AddScoped<IJwtService, JwtService>();
-builder.Services.AddScoped<IAiService, GptService>();
+builder.Services.AddScoped<IAiService, OpenRouterService>();
+builder.Services.AddScoped<IEmailService, SmtpEmailService>();
+builder.Services.AddHostedService<ReportEmailSchedulerService>();
+builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("OpenRouter", client =>
+{
+    var timeoutSeconds = builder.Configuration.GetValue("OpenRouter:TimeoutSeconds", 300);
+    client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+});
 
 // CORS
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
@@ -69,6 +80,16 @@ app.UseSerilogRequestLogging(options =>
 {
     options.MessageTemplate = "[HTTP] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
 });
+
+var projectWebRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "wwwroot"));
+if (Directory.Exists(projectWebRoot))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(projectWebRoot)
+    });
+}
+app.UseStaticFiles();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -78,6 +99,8 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
+
+QuestPDF.Settings.License = LicenseType.Community;
 
 app.MapControllers();
 Console.WriteLine("[Startup] App is ready at http://localhost:5013");
