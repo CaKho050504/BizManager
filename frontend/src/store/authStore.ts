@@ -8,6 +8,7 @@ interface AuthUser {
   role: string
   phone?: string | null
   avatarUrl?: string | null
+  customerId?: string | null
 }
 
 interface AuthState {

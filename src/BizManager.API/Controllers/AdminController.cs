@@ -162,10 +162,14 @@ public class AdminController(AppDbContext db) : ControllerBase
         [FromQuery] string? search,
         [FromQuery] Guid? roleId,
         [FromQuery] string? status,
+        [FromQuery] bool? portalOnly,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
-        var query = db.Users.AsNoTracking().Include(u => u.Role).AsQueryable();
+        var query = db.Users.AsNoTracking()
+            .Include(u => u.Role)
+            .Include(u => u.Customer)
+            .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -179,6 +183,8 @@ public class AdminController(AppDbContext db) : ControllerBase
 
         if (roleId.HasValue) query = query.Where(u => u.RoleId == roleId);
         if (Enum.TryParse<UserStatus>(status, out var statusEnum)) query = query.Where(u => u.Status == statusEnum);
+        if (portalOnly == true)  query = query.Where(u => u.CustomerId != null);
+        if (portalOnly == false) query = query.Where(u => u.CustomerId == null);
 
         var total = await query.CountAsync();
         var items = await query
@@ -199,6 +205,8 @@ public class AdminController(AppDbContext db) : ControllerBase
                 status = u.Status.ToString(),
                 u.RoleId,
                 roleName = u.Role.Name,
+                customerId = u.CustomerId,
+                customerName = u.Customer != null ? u.Customer.Name : null,
                 u.CreatedAt,
                 u.ModifiedAt
             })
@@ -229,6 +237,9 @@ public class AdminController(AppDbContext db) : ControllerBase
             return BadRequest(new { message = "Role khong hop le." });
         }
 
+        if (dto.CustomerId.HasValue && !await db.Customers.AnyAsync(c => c.Id == dto.CustomerId))
+            return BadRequest(new { message = "Khách hàng không tồn tại." });
+
         var user = new User
         {
             Username = username,
@@ -239,6 +250,7 @@ public class AdminController(AppDbContext db) : ControllerBase
             Position = dto.Position?.Trim(),
             RoleId = dto.RoleId,
             Status = dto.Status,
+            CustomerId = dto.CustomerId,
             PasswordHash = HashPassword(dto.Password),
             CreatedBy = CurrentUsername()
         };
@@ -267,6 +279,9 @@ public class AdminController(AppDbContext db) : ControllerBase
             return BadRequest(new { message = "Role khong hop le." });
         }
 
+        if (dto.CustomerId.HasValue && !await db.Customers.AnyAsync(c => c.Id == dto.CustomerId))
+            return BadRequest(new { message = "Khách hàng không tồn tại." });
+
         user.Email = email;
         user.FullName = dto.FullName.Trim();
         user.Phone = dto.Phone?.Trim();
@@ -274,6 +289,7 @@ public class AdminController(AppDbContext db) : ControllerBase
         user.Position = dto.Position?.Trim();
         user.RoleId = dto.RoleId;
         user.Status = dto.Status;
+        user.CustomerId = dto.CustomerId;
         user.ModifiedAt = DateTime.UtcNow;
         user.ModifiedBy = CurrentUsername();
 
@@ -379,7 +395,8 @@ public sealed record UserCreateDto(
     string? Department,
     string? Position,
     Guid RoleId,
-    UserStatus Status);
+    UserStatus Status,
+    Guid? CustomerId);
 
 public sealed record UserUpdateDto(
     string Email,
@@ -389,6 +406,7 @@ public sealed record UserUpdateDto(
     string? Department,
     string? Position,
     Guid RoleId,
-    UserStatus Status);
+    UserStatus Status,
+    Guid? CustomerId);
 
 public sealed record UserStatusUpdateDto(UserStatus Status);

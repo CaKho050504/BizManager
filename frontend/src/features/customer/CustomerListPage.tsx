@@ -1,15 +1,15 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Table, Button, Input, Space, Tag, Tabs, Card, Col, Row, Modal, Form,
   Select, DatePicker, InputNumber, Timeline, Typography, Dropdown,
-  Tooltip, Badge, Avatar, Divider, Empty, Spin, message,
+  Tooltip, Badge, Avatar, Divider, Empty, Spin, message, Tour, Grid,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
   UnorderedListOutlined, AppstoreOutlined,
   PhoneOutlined, MailOutlined, TeamOutlined, FilterOutlined, ClearOutlined,
   FileTextOutlined, EllipsisOutlined, GlobalOutlined, InfoCircleOutlined,
-  InteractionOutlined, FieldTimeOutlined, HistoryOutlined,
+  InteractionOutlined, FieldTimeOutlined, HistoryOutlined, QuestionCircleOutlined,
 } from '@ant-design/icons'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
@@ -116,6 +116,8 @@ export default function CustomerListPage() {
   const queryClient = useQueryClient()
   const [form] = Form.useForm()
   const [activityForm] = Form.useForm()
+  const screens = Grid.useBreakpoint()
+  const isMobile = !screens.md
 
   const [activeTab, setActiveTab]         = useState('list')
   const [search, setSearch]               = useState('')
@@ -128,6 +130,38 @@ export default function CustomerListPage() {
   const [upsertOpen, setUpsertOpen]       = useState(false)
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null)
   const [detailCustomerId, setDetailCustomerId]     = useState<string | null>(null)
+  const [tourOpen, setTourOpen]                     = useState(false)
+
+  useEffect(() => {
+    const isTourDone = localStorage.getItem('biz-crm-tour-done')
+    if (!isTourDone) {
+      const timer = setTimeout(() => setTourOpen(true), 800)
+      return () => clearTimeout(timer)
+    }
+  }, [])
+
+  const tourSteps = [
+    {
+      title: 'Chào mừng đến với CRM!',
+      description: 'Hệ thống quản lý khách hàng chuyên nghiệp giúp bạn theo dõi Sales Pipeline và lịch sử chăm sóc dễ dàng nhất.',
+      target: null,
+    },
+    {
+      title: 'Thêm khách hàng',
+      description: 'Bấm vào đây để khởi tạo khách hàng mới với đầy đủ thông tin đại diện pháp lý, doanh thu và nguồn tiếp cận.',
+      target: () => document.querySelector('.crm-add-btn') as HTMLElement,
+    },
+    {
+      title: 'Tìm kiếm & Bộ lọc nhanh',
+      description: 'Tìm kiếm nhanh bằng tên, SĐT hoặc lọc nâng cao theo ngành nghề, nguồn Lead để phân bổ công việc.',
+      target: () => document.querySelector('.crm-filter-bar') as HTMLElement,
+    },
+    {
+      title: 'Chuyển đổi dạng hiển thị',
+      description: 'Xem khách hàng dưới dạng Bảng phân trang Server-side hoặc kéo thả thẻ trạng thái trực quan trên phễu Kanban.',
+      target: () => document.querySelector('.crm-tabs-selector') as HTMLElement,
+    },
+  ]
 
   const { data: customerData, isLoading, refetch } = useQuery({
     queryKey: ['customers', search, statusFilter, sourceFilter, industryFilter, page, pageSize],
@@ -282,14 +316,17 @@ export default function CustomerListPage() {
         title="Quản lý khách hàng (CRM)"
         breadcrumbs={[{ title: 'Khách hàng' }]}
         actions={
-          <Button type="primary" icon={<PlusOutlined />}
-            onClick={() => { setSelectedCustomerId(null); form.resetFields(); setUpsertOpen(true) }}>
-            Thêm khách hàng
-          </Button>
+          <Space>
+            <Button icon={<QuestionCircleOutlined />} onClick={() => setTourOpen(true)} title="Hướng dẫn sử dụng" />
+            <Button className="crm-add-btn" type="primary" icon={<PlusOutlined />}
+              onClick={() => { setSelectedCustomerId(null); form.resetFields(); setUpsertOpen(true) }}>
+              Thêm khách hàng
+            </Button>
+          </Space>
         }
       />
 
-      <Card styles={{ body: { padding: '12px 16px' } }}>
+      <Card className="crm-filter-bar" styles={{ body: { padding: '12px 16px' } }}>
         <Space wrap style={{ marginBottom: showAdvanced ? 8 : 0 }}>
           <Input
             prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
@@ -345,6 +382,7 @@ export default function CustomerListPage() {
       </Card>
 
       <Tabs
+        className="crm-tabs-selector"
         activeKey={activeTab}
         onChange={setActiveTab}
         type="card"
@@ -356,21 +394,60 @@ export default function CustomerListPage() {
             key: 'list',
             label: <span><UnorderedListOutlined />Dạng danh sách</span>,
             children: (
-              <Card variant="borderless" styles={{ body: { padding: 0 } }}>
-                <Table
-                  columns={columns}
-                  dataSource={customerData?.items ?? []}
-                  loading={isLoading}
-                  rowKey="id"
-                  pagination={{
-                    current: page, pageSize, total: customerData?.total ?? 0,
-                    showSizeChanger: true, pageSizeOptions: ['10', '20', '50'],
-                    onChange: (p, ps) => { setPage(p); setPageSize(ps) },
-                    showTotal: total => `Tổng cộng ${total} khách hàng`,
-                  }}
-                  size="middle"
-                  scroll={{ x: 900 }}
-                />
+              <Card variant="borderless" styles={{ body: { padding: isMobile ? 12 : 0 } }}>
+                {isMobile ? (
+                  <div>
+                    {isLoading
+                      ? <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>
+                      : (customerData?.items ?? []).length === 0
+                        ? <Empty description="Không có khách hàng nào" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                        : (customerData?.items ?? []).map(c => (
+                          <Card key={c.id} size="small" hoverable style={{ marginBottom: 10 }}
+                            styles={{ body: { padding: '12px 14px' } }}
+                            onClick={() => setDetailCustomerId(c.id)}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                              <div style={{ flex: 1 }}>
+                                <Text strong style={{ fontSize: 14 }}>{c.name}</Text>
+                                <div style={{ fontSize: 11, color: '#8c8c8c' }}>{c.code}</div>
+                              </div>
+                              {getStatusBadge(c.status)}
+                            </div>
+                            <div style={{ display: 'flex', gap: 12, marginTop: 8, fontSize: 12, color: '#595959' }}>
+                              {c.phone && <span><PhoneOutlined style={{ marginRight: 4 }} />{c.phone}</span>}
+                              {c.industry && <span>{INDUSTRY_OPTIONS.find(o => o.value === c.industry)?.label ?? c.industry}</span>}
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 10 }}
+                              onClick={e => e.stopPropagation()}>
+                              <Button size="small" icon={<EditOutlined />}
+                                onClick={() => handleEditClick(c)}>Sửa</Button>
+                            </div>
+                          </Card>
+                        ))
+                    }
+                    {(customerData?.total ?? 0) > pageSize && (
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 12 }}>
+                        <Button size="small" disabled={page === 1} onClick={() => setPage(p => p - 1)}>← Trước</Button>
+                        <span style={{ lineHeight: '24px', fontSize: 12 }}>{page} / {Math.ceil((customerData?.total ?? 0) / pageSize)}</span>
+                        <Button size="small" disabled={page * pageSize >= (customerData?.total ?? 0)} onClick={() => setPage(p => p + 1)}>Sau →</Button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <Table
+                    columns={columns}
+                    dataSource={customerData?.items ?? []}
+                    loading={isLoading}
+                    rowKey="id"
+                    pagination={{
+                      current: page, pageSize, total: customerData?.total ?? 0,
+                      showSizeChanger: true, pageSizeOptions: ['10', '20', '50'],
+                      onChange: (p, ps) => { setPage(p); setPageSize(ps) },
+                      showTotal: total => `Tổng cộng ${total} khách hàng`,
+                    }}
+                    size="middle"
+                    scroll={{ x: 900 }}
+                  />
+                )}
               </Card>
             ),
           },
@@ -767,6 +844,15 @@ export default function CustomerListPage() {
           </Row>
         )}
       </Modal>
+
+      <Tour
+        open={tourOpen}
+        onClose={() => {
+          setTourOpen(false)
+          localStorage.setItem('biz-crm-tour-done', 'true')
+        }}
+        steps={tourSteps}
+      />
     </div>
   )
 }

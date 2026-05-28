@@ -6,7 +6,7 @@ export default defineConfig({
   cacheDir: '.vite-cache',
   build: {
     outDir: 'dist-build',
-    emptyOutDir: true,
+    emptyOutDir: false,
   },
   server: {
     port: 5173,

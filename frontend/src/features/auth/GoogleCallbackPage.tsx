@@ -10,6 +10,7 @@ interface GoogleUserPayload {
   email: string
   role: string
   avatarUrl?: string | null
+  customerId?: string | null
 }
 
 function decodeBase64Url(value: string) {

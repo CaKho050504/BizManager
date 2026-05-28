@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   Alert, Badge, Button, Card, Col, DatePicker, Descriptions, Drawer,
-  Form, Image, Input, InputNumber, Modal, Popconfirm, Row, Select, Space,
+  Form, Grid, Image, Input, InputNumber, Modal, Popconfirm, Row, Select, Space,
   Spin, Statistic, Table, Tag, Tooltip, Typography,
 } from 'antd'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
@@ -18,6 +18,7 @@ import SignatureModal from './SignatureModal'
 
 const { Text } = Typography
 const { RangePicker } = DatePicker
+const { useBreakpoint } = Grid
 
 type ContractStatus = 'Draft' | 'Active' | 'Expired' | 'Cancelled'
 
@@ -83,6 +84,8 @@ export default function ContractPage() {
   const [viewing, setViewing]             = useState<Contract | null>(null)
   const [sigTarget, setSigTarget]         = useState<Contract | null>(null)
   const [form]                            = Form.useForm()
+  const screens                           = useBreakpoint()
+  const isMobile                          = !screens.md
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['contracts', { search, filterStatus, filterCustomer, filterType, startRange, endRange, page, pageSize }],
@@ -207,6 +210,39 @@ export default function ContractPage() {
   function handleTableChange(pagination: TablePaginationConfig) {
     setPage(pagination.current ?? 1)
     setPageSize(pagination.pageSize ?? 20)
+  }
+
+  // ── Mobile card ────────────────────────────────────────────────────────────
+
+  function renderMobileCard(r: Contract) {
+    const cfg = STATUS_CONFIG[r.status]
+    return (
+      <Card key={r.id} size="small" style={{ marginBottom: 10 }}
+        styles={{ body: { padding: '12px 14px' } }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+          <div style={{ flex: 1 }}>
+            <Text strong style={{ color: '#1677ff', cursor: 'pointer', fontSize: 14 }}
+              onClick={() => setViewing(r)}>
+              {r.code}
+            </Text>
+            {r.name && <div style={{ fontSize: 12, color: '#595959', marginTop: 2 }}>{r.name}</div>}
+          </div>
+          <Tag color={cfg.color}>{cfg.label}</Tag>
+        </div>
+        <div style={{ fontSize: 12, color: '#595959', marginBottom: 4 }}>
+          <Text strong>{r.customerName}</Text>
+        </div>
+        <div style={{ display: 'flex', gap: 16, fontSize: 12, color: '#595959', marginBottom: 10 }}>
+          <Text strong style={{ color: '#52c41a' }}>{fmtVnd(r.totalValue ?? r.value)}</Text>
+          <span>{fmtDate(r.startDate)} → {fmtDate(r.endDate)}</span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button size="small" icon={<EyeOutlined />} onClick={() => setViewing(r)}>Xem</Button>
+          <Button size="small" icon={<SafetyCertificateOutlined />} onClick={() => setSigTarget(r)}>Ký số</Button>
+          <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>Sửa</Button>
+        </div>
+      </Card>
+    )
   }
 
   // ── Table columns ──────────────────────────────────────────────────────────
@@ -436,16 +472,34 @@ export default function ContractPage() {
         />
       )}
 
-      <Card styles={{ body: { padding: 0 } }}>
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={data?.items ?? []}
-          loading={isLoading || deleteMutation.isPending}
-          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true }}
-          onChange={handleTableChange}
-          scroll={{ x: 1100 }}
-        />
+      <Card styles={{ body: { padding: isMobile ? 12 : 0 } }}>
+        {isLoading || deleteMutation.isPending ? (
+          <div style={{ padding: 60, textAlign: 'center' }}><Spin size="large" /></div>
+        ) : isMobile ? (
+          <div>
+            {(data?.items ?? []).length === 0
+              ? <div style={{ padding: 40, textAlign: 'center', color: '#8c8c8c' }}>Không có hợp đồng nào.</div>
+              : (data?.items ?? []).map(renderMobileCard)
+            }
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+              <Button size="small" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>← Trước</Button>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, data?.total ?? 0)} / {data?.total ?? 0}
+              </Text>
+              <Button size="small" disabled={page * pageSize >= (data?.total ?? 0)} onClick={() => setPage(p => p + 1)}>Sau →</Button>
+            </div>
+          </div>
+        ) : (
+          <Table
+            rowKey="id"
+            columns={columns}
+            dataSource={data?.items ?? []}
+            loading={false}
+            pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true }}
+            onChange={handleTableChange}
+            scroll={{ x: 1100 }}
+          />
+        )}
       </Card>
 
       {/* ── Add / Edit Modal ───────────────────────────────────────────────── */}

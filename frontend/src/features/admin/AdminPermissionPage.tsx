@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import {
-  App, Button, Card, Checkbox, Col, Form, Input, Modal, Popconfirm, Row,
-  Select, Space, Table, Tabs, Tag, Tooltip, Typography,
+  App, Avatar, Badge, Button, Card, Checkbox, Col, Divider, Form, Input,
+  Modal, Popconfirm, Row, Select, Space, Table, Tabs, Tag, Tooltip, Typography,
 } from 'antd'
-import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
+import type { ColumnsType } from 'antd/es/table'
 import {
   DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SafetyOutlined,
-  SearchOutlined, TeamOutlined, UserOutlined,
+  SearchOutlined, TeamOutlined, UserOutlined, CustomerServiceOutlined,
+  LinkOutlined,
 } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
@@ -14,89 +15,81 @@ import PageHeader from '../../components/common/PageHeader'
 
 const { Text } = Typography
 
-interface PermissionAction {
-  code: string
-  action: string
-  label: string
-}
+// ── Types ────────────────────────────────────────────────────────────────────
 
-interface PermissionModule {
-  code: string
-  name: string
-  actions: PermissionAction[]
-}
-
+interface PermissionAction  { code: string; action: string; label: string }
+interface PermissionModule  { code: string; name: string; actions: PermissionAction[] }
 interface PermissionCatalogResponse {
   modules: PermissionModule[]
   actionLabels: Record<string, string>
 }
 
 interface RoleItem {
-  id: string
-  name: string
-  description?: string
-  userCount: number
-  permissions: string[]
-  createdAt: string
+  id: string; name: string; description?: string
+  userCount: number; permissions: string[]; createdAt: string
 }
+
+interface CustomerOption { id: string; name: string; code: string }
 
 interface UserItem {
-  id: string
-  username: string
-  email: string
-  fullName: string
-  phone?: string
-  department?: string
-  position?: string
-  lastLoginAt?: string
-  status: string
-  roleId: string
-  roleName: string
-  createdAt: string
+  id: string; username: string; email: string; fullName: string
+  phone?: string; department?: string; position?: string
+  lastLoginAt?: string; status: string; roleId: string; roleName: string
+  customerId?: string; customerName?: string; createdAt: string
 }
 
-interface UserResponse {
-  total: number
-  page: number
-  pageSize: number
-  items: UserItem[]
-}
+interface UserResponse { total: number; page: number; pageSize: number; items: UserItem[] }
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 const STATUS_OPTIONS = [
   { value: 'Active',   label: 'Đang hoạt động' },
   { value: 'Inactive', label: 'Tạm khóa' },
 ]
 
-function statusTag(status: string) {
-  return status === 'Active'
-    ? <Tag color="green">Đang hoạt động</Tag>
-    : <Tag color="red">Tạm khóa</Tag>
-}
-
 function fmtDate(value?: string) {
-  if (!value) return '-'
+  if (!value) return '—'
   return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 }
+
+function avatarColor(name: string) {
+  const hue = name.charCodeAt(0) * 37 % 360
+  return `hsl(${hue},60%,48%)`
+}
+
+// ── Main Component ────────────────────────────────────────────────────────────
 
 export default function AdminPermissionPage() {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
-  const [activeTab, setActiveTab] = useState('users')
+  const [activeTab, setActiveTab] = useState('staff')
 
-  const [roleModalOpen, setRoleModalOpen] = useState(false)
-  const [editingRole, setEditingRole] = useState<RoleItem | null>(null)
+  // Role modal
+  const [roleModalOpen, setRoleModalOpen]     = useState(false)
+  const [editingRole, setEditingRole]         = useState<RoleItem | null>(null)
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([])
   const [roleForm] = Form.useForm()
 
+  // User modal
   const [userModalOpen, setUserModalOpen] = useState(false)
-  const [editingUser, setEditingUser] = useState<UserItem | null>(null)
+  const [editingUser, setEditingUser]     = useState<UserItem | null>(null)
   const [userForm] = Form.useForm()
+  const [userIsPortal, setUserIsPortal]   = useState(false)
 
-  const [userSearch, setUserSearch] = useState('')
-  const [userRoleFilter, setUserRoleFilter] = useState<string | undefined>()
-  const [userStatusFilter, setUserStatusFilter] = useState<string | undefined>()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  // Filters — staff
+  const [staffSearch,  setStaffSearch]   = useState('')
+  const [staffRole,    setStaffRole]     = useState<string | undefined>()
+  const [staffStatus,  setStaffStatus]   = useState<string | undefined>()
+  const [staffPage,    setStaffPage]     = useState(1)
+  const [staffPageSize,setStaffPageSize] = useState(20)
+
+  // Filters — portal
+  const [portalSearch, setPortalSearch]  = useState('')
+  const [portalStatus, setPortalStatus]  = useState<string | undefined>()
+  const [portalPage,   setPortalPage]    = useState(1)
+  const [portalPageSize, setPortalPageSize] = useState(20)
+
+  // ── Queries ───────────────────────────────────────────────────────────────
 
   const { data: catalog } = useQuery({
     queryKey: ['permission-catalog'],
@@ -108,57 +101,70 @@ export default function AdminPermissionPage() {
     queryFn: () => api.get('/admin/roles').then(r => r.data as RoleItem[]),
   })
 
-  const { data: users, isLoading: usersLoading, refetch: refetchUsers } = useQuery({
-    queryKey: ['admin-users', userSearch, userRoleFilter, userStatusFilter, page, pageSize],
+  const { data: customers = [] } = useQuery({
+    queryKey: ['customers-options'],
+    queryFn: () => api.get('/customers', { params: { pageSize: 300 } })
+      .then(r => (r.data.items ?? []) as CustomerOption[]),
+  })
+
+  const { data: staffData, isLoading: staffLoading, refetch: refetchStaff } = useQuery({
+    queryKey: ['admin-users-staff', staffSearch, staffRole, staffStatus, staffPage, staffPageSize],
     queryFn: () => api.get('/admin/users', {
       params: {
-        search: userSearch || undefined,
-        roleId: userRoleFilter,
-        status: userStatusFilter,
-        page,
-        pageSize,
+        search:     staffSearch || undefined,
+        roleId:     staffRole,
+        status:     staffStatus,
+        portalOnly: false,
+        page:       staffPage,
+        pageSize:   staffPageSize,
+      },
+    }).then(r => r.data as UserResponse),
+  })
+
+  const { data: portalData, isLoading: portalLoading, refetch: refetchPortal } = useQuery({
+    queryKey: ['admin-users-portal', portalSearch, portalStatus, portalPage, portalPageSize],
+    queryFn: () => api.get('/admin/users', {
+      params: {
+        search:     portalSearch || undefined,
+        status:     portalStatus,
+        portalOnly: true,
+        page:       portalPage,
+        pageSize:   portalPageSize,
       },
     }).then(r => r.data as UserResponse),
   })
 
   const allPermissionCodes = useMemo(
-    () => catalog?.modules.flatMap(module => module.actions.map(action => action.code)) ?? [],
+    () => catalog?.modules.flatMap(m => m.actions.map(a => a.code)) ?? [],
     [catalog],
   )
 
+  // ── Mutations ─────────────────────────────────────────────────────────────
+
   const roleMutation = useMutation({
     mutationFn: (values: { name: string; description?: string }) => {
-      const payload = {
-        name: values.name,
-        description: values.description,
-        permissions: selectedPermissions,
-      }
+      const payload = { name: values.name, description: values.description, permissions: selectedPermissions }
       return editingRole
         ? api.put(`/admin/roles/${editingRole.id}`, payload)
         : api.post('/admin/roles', payload)
     },
     onSuccess: async () => {
-      message.success(editingRole ? 'Da cap nhat role' : 'Da tao role moi')
-      setRoleModalOpen(false)
-      setEditingRole(null)
-      setSelectedPermissions([])
-      roleForm.resetFields()
+      message.success(editingRole ? 'Đã cập nhật role' : 'Đã tạo role mới')
+      setRoleModalOpen(false); setEditingRole(null); setSelectedPermissions([]); roleForm.resetFields()
       await queryClient.invalidateQueries({ queryKey: ['admin-roles'] })
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      message.error(err.response?.data?.message ?? 'Luu role that bai')
-    },
+    onError: (err: { response?: { data?: { message?: string } } }) =>
+      message.error(err.response?.data?.message ?? 'Lưu role thất bại'),
   })
 
   const deleteRoleMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/admin/roles/${id}`),
     onSuccess: async () => {
-      message.success('Da xoa role')
+      message.success('Đã xóa role')
       await queryClient.invalidateQueries({ queryKey: ['admin-roles'] })
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      message.error(err.response?.data?.message ?? 'Khong the xoa role')
-    },
+    onError: (err: { response?: { data?: { message?: string } } }) =>
+      message.error(err.response?.data?.message ?? 'Không thể xóa role'),
   })
 
   const userMutation = useMutation({
@@ -166,188 +172,79 @@ export default function AdminPermissionPage() {
       ? api.put(`/admin/users/${editingUser.id}`, values)
       : api.post('/admin/users', values),
     onSuccess: async () => {
-      message.success(editingUser ? 'Da cap nhat user' : 'Da tao user moi')
-      setUserModalOpen(false)
-      setEditingUser(null)
-      userForm.resetFields()
-      await queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      message.success(editingUser ? 'Đã cập nhật tài khoản' : 'Đã tạo tài khoản mới')
+      setUserModalOpen(false); setEditingUser(null); userForm.resetFields()
+      await queryClient.invalidateQueries({ queryKey: ['admin-users-staff'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-users-portal'] })
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      message.error(err.response?.data?.message ?? 'Luu user that bai')
-    },
+    onError: (err: { response?: { data?: { message?: string } } }) =>
+      message.error(err.response?.data?.message ?? 'Lưu tài khoản thất bại'),
   })
 
   const deleteUserMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/admin/users/${id}`),
     onSuccess: async () => {
-      message.success('Da xoa user')
-      await queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      message.success('Đã xóa tài khoản')
+      await queryClient.invalidateQueries({ queryKey: ['admin-users-staff'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-users-portal'] })
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      message.error(err.response?.data?.message ?? 'Khong the xoa user')
-    },
+    onError: (err: { response?: { data?: { message?: string } } }) =>
+      message.error(err.response?.data?.message ?? 'Không thể xóa tài khoản'),
   })
 
-  const openCreateRole = () => {
-    setEditingRole(null)
-    setSelectedPermissions([])
-    roleForm.resetFields()
-    setRoleModalOpen(true)
-  }
+  // ── Handlers ──────────────────────────────────────────────────────────────
 
-  const openEditRole = (role: RoleItem) => {
-    setEditingRole(role)
-    setSelectedPermissions(role.permissions)
-    roleForm.setFieldsValue({ name: role.name, description: role.description })
-    setRoleModalOpen(true)
-  }
-
-  const openCreateUser = () => {
-    setEditingUser(null)
+  function openCreateUser(isPortal = false) {
+    setEditingUser(null); setUserIsPortal(isPortal)
     userForm.resetFields()
-    userForm.setFieldsValue({ status: 1 })
+    userForm.setFieldsValue({ status: 'Active' })
     setUserModalOpen(true)
   }
 
-  const openEditUser = (user: UserItem) => {
-    setEditingUser(user)
+  function openEditUser(user: UserItem) {
+    setEditingUser(user); setUserIsPortal(!!user.customerId)
     userForm.setFieldsValue({
-      email: user.email,
-      fullName: user.fullName,
-      phone: user.phone,
-      department: user.department,
-      position: user.position,
-      roleId: user.roleId,
-      status: user.status === 'Active' ? 1 : 0,
+      email: user.email, fullName: user.fullName, phone: user.phone,
+      department: user.department, position: user.position,
+      roleId: user.roleId, status: user.status,
+      customerId: user.customerId ?? undefined,
     })
     setUserModalOpen(true)
   }
 
-  const toggleModule = (module: PermissionModule, checked: boolean) => {
-    const codes = module.actions.map(action => action.code)
-    setSelectedPermissions(current => {
-      const next = new Set(current)
-      codes.forEach(code => checked ? next.add(code) : next.delete(code))
-      return Array.from(next)
+  function openCreateRole() {
+    setEditingRole(null); setSelectedPermissions([]); roleForm.resetFields(); setRoleModalOpen(true)
+  }
+
+  function openEditRole(role: RoleItem) {
+    setEditingRole(role); setSelectedPermissions(role.permissions)
+    roleForm.setFieldsValue({ name: role.name, description: role.description }); setRoleModalOpen(true)
+  }
+
+  const toggleModule = (mod: PermissionModule, checked: boolean) => {
+    const codes = mod.actions.map(a => a.code)
+    setSelectedPermissions(cur => {
+      const s = new Set(cur)
+      codes.forEach(c => checked ? s.add(c) : s.delete(c))
+      return Array.from(s)
     })
   }
 
-  const togglePermission = (code: string, checked: boolean) => {
-    setSelectedPermissions(current => {
-      const next = new Set(current)
-      checked ? next.add(code) : next.delete(code)
-      return Array.from(next)
-    })
-  }
+  // ── Column definitions ────────────────────────────────────────────────────
 
-  const setAllPermissions = (checked: boolean) => {
-    setSelectedPermissions(checked ? allPermissionCodes : [])
-  }
-
-  const roleColumns: ColumnsType<RoleItem> = [
+  const userActionCol = (cols: ColumnsType<UserItem>): ColumnsType<UserItem> => [
+    ...cols,
     {
-      title: 'Role',
-      dataIndex: 'name',
-      render: (name: string, role) => (
-        <Space direction="vertical" size={0}>
-          <Text strong>{name}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>{role.description || '-'}</Text>
-        </Space>
-      ),
-    },
-    {
-      title: 'So user',
-      dataIndex: 'userCount',
+      title: 'Thao tác',
       width: 100,
-      render: (value: number) => <Tag color="blue">{value}</Tag>,
-    },
-    {
-      title: 'Quyen',
-      dataIndex: 'permissions',
-      render: (permissions: string[]) => (
-        <Space wrap size={[4, 4]}>
-          {permissions.slice(0, 8).map(code => <Tag key={code}>{code}</Tag>)}
-          {permissions.length > 8 && <Tag>+{permissions.length - 8}</Tag>}
-        </Space>
-      ),
-    },
-    {
-      title: 'Thao tac',
-      width: 120,
-      align: 'right',
-      render: (_, role) => (
-        <Space size={4}>
-          <Tooltip title="Sua role va quyen">
-            <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditRole(role)} />
-          </Tooltip>
-          <Popconfirm
-            title="Xoa role nay?"
-            okText="Xoa"
-            okType="danger"
-            cancelText="Huy"
-            onConfirm={() => deleteRoleMutation.mutate(role.id)}
-          >
-            <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={role.userCount > 0} />
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ]
-
-  const userColumns: ColumnsType<UserItem> = [
-    {
-      title: 'Tai khoan',
-      render: (_, user) => (
-        <Space direction="vertical" size={0}>
-          <Text strong>{user.fullName}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>{user.username} - {user.email}</Text>
-        </Space>
-      ),
-    },
-    {
-      title: 'Role',
-      dataIndex: 'roleName',
-      width: 140,
-      render: (roleName: string) => <Tag color="purple">{roleName}</Tag>,
-    },
-    {
-      title: 'Phong ban',
-      width: 180,
-      render: (_, user) => (
-        <Space direction="vertical" size={0}>
-          <Text>{user.department || '-'}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>{user.position || '-'}</Text>
-        </Space>
-      ),
-    },
-    {
-      title: 'Trang thai',
-      dataIndex: 'status',
-      width: 130,
-      render: statusTag,
-    },
-    {
-      title: 'Dang nhap cuoi',
-      dataIndex: 'lastLoginAt',
-      width: 160,
-      render: fmtDate,
-    },
-    {
-      title: 'Thao tac',
-      width: 120,
       align: 'right',
       render: (_, user) => (
         <Space size={4}>
-          <Tooltip title="Sua user">
+          <Tooltip title="Chỉnh sửa">
             <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditUser(user)} />
           </Tooltip>
-          <Popconfirm
-            title="Xoa user nay?"
-            okText="Xoa"
-            okType="danger"
-            cancelText="Huy"
-            onConfirm={() => deleteUserMutation.mutate(user.id)}
-          >
+          <Popconfirm title="Xóa tài khoản này?" okText="Xóa" okType="danger" cancelText="Hủy"
+            onConfirm={() => deleteUserMutation.mutate(user.id)}>
             <Button size="small" type="text" danger icon={<DeleteOutlined />} />
           </Popconfirm>
         </Space>
@@ -355,91 +252,304 @@ export default function AdminPermissionPage() {
     },
   ]
 
-  const handleUserTableChange = (pagination: TablePaginationConfig) => {
-    setPage(pagination.current ?? 1)
-    setPageSize(pagination.pageSize ?? 20)
-  }
+  const staffColumns = userActionCol([
+    {
+      title: 'Tài khoản',
+      render: (_, u) => (
+        <Space>
+          <Avatar size={32} style={{ background: avatarColor(u.fullName), flexShrink: 0 }}>
+            {u.fullName.charAt(0).toUpperCase()}
+          </Avatar>
+          <div>
+            <Text strong style={{ display: 'block' }}>{u.fullName}</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>{u.username} · {u.email}</Text>
+          </div>
+        </Space>
+      ),
+    },
+    {
+      title: 'Role',
+      dataIndex: 'roleName',
+      width: 150,
+      render: (v: string) => <Tag color="purple">{v}</Tag>,
+    },
+    {
+      title: 'Phòng ban / Chức vụ',
+      width: 200,
+      render: (_, u) => (
+        <div>
+          <Text>{u.department || '—'}</Text>
+          {u.position && <div style={{ fontSize: 11, color: '#8c8c8c' }}>{u.position}</div>}
+        </div>
+      ),
+    },
+    {
+      title: 'Điện thoại',
+      dataIndex: 'phone',
+      width: 130,
+      render: (v?: string) => v ?? <Text type="secondary">—</Text>,
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      width: 140,
+      render: (v: string) => v === 'Active'
+        ? <Badge status="success" text="Hoạt động" />
+        : <Badge status="error" text="Tạm khóa" />,
+    },
+    {
+      title: 'Đăng nhập cuối',
+      dataIndex: 'lastLoginAt',
+      width: 160,
+      render: fmtDate,
+    },
+  ])
+
+  const portalColumns = userActionCol([
+    {
+      title: 'Tài khoản Portal',
+      render: (_, u) => (
+        <Space>
+          <Avatar size={32} style={{ background: avatarColor(u.fullName), flexShrink: 0 }}>
+            {u.fullName.charAt(0).toUpperCase()}
+          </Avatar>
+          <div>
+            <Text strong style={{ display: 'block' }}>{u.fullName}</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>{u.username} · {u.email}</Text>
+          </div>
+        </Space>
+      ),
+    },
+    {
+      title: 'Khách hàng liên kết',
+      width: 220,
+      render: (_, u) => u.customerName
+        ? (
+          <Space size={4}>
+            <LinkOutlined style={{ color: '#1677ff' }} />
+            <div>
+              <Text strong style={{ fontSize: 13 }}>{u.customerName}</Text>
+            </div>
+          </Space>
+        )
+        : <Tag color="warning">Chưa liên kết</Tag>,
+    },
+    {
+      title: 'Điện thoại',
+      dataIndex: 'phone',
+      width: 130,
+      render: (v?: string) => v ?? <Text type="secondary">—</Text>,
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      width: 140,
+      render: (v: string) => v === 'Active'
+        ? <Badge status="success" text="Hoạt động" />
+        : <Badge status="error" text="Tạm khóa" />,
+    },
+    {
+      title: 'Đăng nhập cuối',
+      dataIndex: 'lastLoginAt',
+      width: 160,
+      render: fmtDate,
+    },
+  ])
+
+  const roleColumns: ColumnsType<RoleItem> = [
+    {
+      title: 'Tên Role',
+      render: (_, role) => (
+        <div>
+          <Text strong>{role.name}</Text>
+          {role.description && <div style={{ fontSize: 12, color: '#8c8c8c' }}>{role.description}</div>}
+        </div>
+      ),
+    },
+    {
+      title: 'Số tài khoản',
+      dataIndex: 'userCount',
+      width: 120,
+      render: (v: number) => <Tag color="blue" icon={<UserOutlined />}>{v} user</Tag>,
+    },
+    {
+      title: 'Quyền được cấp',
+      dataIndex: 'permissions',
+      render: (permissions: string[]) => (
+        <Space wrap size={[4, 4]}>
+          {permissions.slice(0, 6).map(code => <Tag key={code} style={{ fontSize: 11 }}>{code}</Tag>)}
+          {permissions.length > 6 && <Tag color="default">+{permissions.length - 6} quyền</Tag>}
+          {permissions.length === 0 && <Text type="secondary">Chưa có quyền</Text>}
+        </Space>
+      ),
+    },
+    {
+      title: 'Thao tác',
+      width: 120,
+      align: 'right',
+      render: (_, role) => (
+        <Space size={4}>
+          <Tooltip title="Chỉnh sửa role và quyền">
+            <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditRole(role)} />
+          </Tooltip>
+          <Popconfirm title="Xóa role này?" description="Role không thể xóa nếu đang có user sử dụng."
+            okText="Xóa" okType="danger" cancelText="Hủy"
+            onConfirm={() => deleteRoleMutation.mutate(role.id)}>
+            <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={role.userCount > 0} />
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ]
+
+  // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <PageHeader
-        title="Quan ly user, role va phan quyen"
-        breadcrumbs={[{ title: 'Quan tri' }, { title: 'Phan quyen' }]}
+        title="Quản lý tài khoản & phân quyền"
+        breadcrumbs={[{ title: 'Quản trị' }, { title: 'Tài khoản & Phân quyền' }]}
         actions={
           <Space>
-            <Button icon={<ReloadOutlined />} onClick={() => {
-              queryClient.invalidateQueries({ queryKey: ['admin-roles'] })
-              refetchUsers()
-            }}>
-              Tai lai
+            <Button icon={<ReloadOutlined />}
+              onClick={() => { refetchStaff(); refetchPortal(); queryClient.invalidateQueries({ queryKey: ['admin-roles'] }) }}>
+              Làm mới
             </Button>
-            {activeTab === 'users' ? (
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreateUser}>Them user</Button>
-            ) : (
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreateRole}>Them role</Button>
+            {activeTab === 'staff' && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreateUser(false)}>Thêm nhân viên</Button>
+            )}
+            {activeTab === 'portal' && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreateUser(true)}>Thêm tài khoản KH</Button>
+            )}
+            {activeTab === 'roles' && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreateRole}>Thêm role</Button>
             )}
           </Space>
         }
       />
 
+      {/* Stats Row */}
+      <Row gutter={12}>
+        {[
+          { label: 'Nhân viên nội bộ', value: staffData?.total ?? 0,  color: '#1677ff', icon: <UserOutlined /> },
+          { label: 'Tài khoản khách hàng', value: portalData?.total ?? 0, color: '#52c41a', icon: <CustomerServiceOutlined /> },
+          { label: 'Roles hệ thống',    value: roles.length,           color: '#722ed1', icon: <SafetyOutlined /> },
+        ].map((s, i) => (
+          <Col xs={8} key={i}>
+            <Card size="small">
+              <Space>
+                <Avatar style={{ background: s.color }} icon={s.icon} size={36} />
+                <div>
+                  <div style={{ fontSize: 11, color: '#8c8c8c' }}>{s.label}</div>
+                  <div style={{ fontSize: 20, fontWeight: 700, color: s.color, lineHeight: 1.2 }}>{s.value}</div>
+                </div>
+              </Space>
+            </Card>
+          </Col>
+        ))}
+      </Row>
+
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}
         items={[
+          // ── Tab 1: Nhân viên nội bộ ───────────────────────────────────────
           {
-            key: 'users',
-            label: <span><UserOutlined />User</span>,
+            key: 'staff',
+            label: <span><UserOutlined />Nhân viên nội bộ</span>,
             children: (
               <Card>
                 <Space wrap style={{ marginBottom: 12 }}>
                   <Input
                     prefix={<SearchOutlined />}
-                    placeholder="Tim username, ten, email, SDT..."
+                    placeholder="Tìm tên, username, email, SĐT..."
                     allowClear
-                    value={userSearch}
-                    onChange={e => { setUserSearch(e.target.value); setPage(1) }}
-                    style={{ width: 300 }}
+                    value={staffSearch}
+                    onChange={e => { setStaffSearch(e.target.value); setStaffPage(1) }}
+                    style={{ width: 280 }}
                   />
                   <Select
-                    placeholder="Role"
-                    allowClear
-                    value={userRoleFilter}
-                    onChange={v => { setUserRoleFilter(v); setPage(1) }}
-                    options={roles.map(role => ({ value: role.id, label: role.name }))}
+                    placeholder="Lọc theo role"
+                    allowClear value={staffRole}
+                    onChange={v => { setStaffRole(v); setStaffPage(1) }}
+                    options={roles.map(r => ({ value: r.id, label: r.name }))}
                     style={{ width: 180 }}
                   />
                   <Select
-                    placeholder="Trang thai"
-                    allowClear
-                    value={userStatusFilter}
-                    onChange={v => { setUserStatusFilter(v); setPage(1) }}
-                    options={[
-                      { value: 'Active', label: 'Dang hoat dong' },
-                      { value: 'Inactive', label: 'Tam khoa' },
-                    ]}
-                    style={{ width: 170 }}
+                    placeholder="Trạng thái"
+                    allowClear value={staffStatus}
+                    onChange={v => { setStaffStatus(v); setStaffPage(1) }}
+                    options={STATUS_OPTIONS}
+                    style={{ width: 160 }}
                   />
                 </Space>
                 <Table
                   rowKey="id"
-                  columns={userColumns}
-                  dataSource={users?.items ?? []}
-                  loading={usersLoading || deleteUserMutation.isPending}
+                  columns={staffColumns}
+                  dataSource={staffData?.items ?? []}
+                  loading={staffLoading || deleteUserMutation.isPending}
                   pagination={{
-                    current: page,
-                    pageSize,
-                    total: users?.total ?? 0,
-                    showSizeChanger: true,
-                    showTotal: total => `Tong ${total} user`,
+                    current: staffPage, pageSize: staffPageSize,
+                    total: staffData?.total ?? 0, showSizeChanger: true,
+                    showTotal: t => `${t} nhân viên`,
+                    onChange: (p, ps) => { setStaffPage(p); setStaffPageSize(ps) },
                   }}
-                  onChange={handleUserTableChange}
+                  scroll={{ x: 900 }}
                 />
               </Card>
             ),
           },
+
+          // ── Tab 2: Khách hàng Portal ──────────────────────────────────────
+          {
+            key: 'portal',
+            label: <span><CustomerServiceOutlined />Khách hàng Portal</span>,
+            children: (
+              <Card>
+                <div style={{ background: '#e6f4ff', border: '1px solid #91caff', borderRadius: 8, padding: '10px 14px', marginBottom: 14 }}>
+                  <Text style={{ fontSize: 13 }}>
+                    <CustomerServiceOutlined style={{ marginRight: 6, color: '#1677ff' }} />
+                    Tài khoản <strong>Khách hàng Portal</strong> được liên kết với một khách hàng trong hệ thống.
+                    Khi đăng nhập, họ chỉ thấy hợp đồng, dự án và yêu cầu hỗ trợ của riêng họ.
+                  </Text>
+                </div>
+                <Space wrap style={{ marginBottom: 12 }}>
+                  <Input
+                    prefix={<SearchOutlined />}
+                    placeholder="Tìm tên, email, khách hàng..."
+                    allowClear value={portalSearch}
+                    onChange={e => { setPortalSearch(e.target.value); setPortalPage(1) }}
+                    style={{ width: 280 }}
+                  />
+                  <Select
+                    placeholder="Trạng thái"
+                    allowClear value={portalStatus}
+                    onChange={v => { setPortalStatus(v); setPortalPage(1) }}
+                    options={STATUS_OPTIONS}
+                    style={{ width: 160 }}
+                  />
+                </Space>
+                <Table
+                  rowKey="id"
+                  columns={portalColumns}
+                  dataSource={portalData?.items ?? []}
+                  loading={portalLoading || deleteUserMutation.isPending}
+                  pagination={{
+                    current: portalPage, pageSize: portalPageSize,
+                    total: portalData?.total ?? 0, showSizeChanger: true,
+                    showTotal: t => `${t} tài khoản khách hàng`,
+                    onChange: (p, ps) => { setPortalPage(p); setPortalPageSize(ps) },
+                  }}
+                  scroll={{ x: 860 }}
+                />
+              </Card>
+            ),
+          },
+
+          // ── Tab 3: Role & Phân quyền ──────────────────────────────────────
           {
             key: 'roles',
-            label: <span><SafetyOutlined />Role/Permission</span>,
+            label: <span><SafetyOutlined />Role & Phân quyền</span>,
             children: (
               <Card>
                 <Table
@@ -455,116 +565,175 @@ export default function AdminPermissionPage() {
         ]}
       />
 
+      {/* ── User Create/Edit Modal ──────────────────────────────────────────── */}
       <Modal
         open={userModalOpen}
-        title={editingUser ? `Sua user - ${editingUser.username}` : 'Them user moi'}
+        title={
+          <Space>
+            <Avatar style={{ background: userIsPortal ? '#52c41a' : '#1677ff' }}
+              icon={userIsPortal ? <CustomerServiceOutlined /> : <UserOutlined />} size={28} />
+            {editingUser
+              ? `Sửa tài khoản — ${editingUser.fullName}`
+              : userIsPortal ? 'Thêm tài khoản Khách hàng Portal' : 'Thêm nhân viên nội bộ'}
+          </Space>
+        }
         onCancel={() => { setUserModalOpen(false); setEditingUser(null) }}
         onOk={() => userForm.submit()}
-        okText={editingUser ? 'Luu thay doi' : 'Tao user'}
-        cancelText="Huy"
+        okText={editingUser ? 'Lưu thay đổi' : 'Tạo tài khoản'}
+        cancelText="Hủy"
         confirmLoading={userMutation.isPending}
-        width={720}
+        width={740}
         destroyOnClose
       >
         <Form
           form={userForm}
           layout="vertical"
           onFinish={values => userMutation.mutate(values)}
-          style={{ marginTop: 12 }}
+          style={{ marginTop: 8 }}
         >
+          {/* Thông tin đăng nhập */}
           {!editingUser && (
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item label="Username" name="username" rules={[{ required: true, message: 'Nhap username' }]}>
-                  <Input placeholder="VD: staff02" />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="Mat khau" name="password" rules={[{ required: true, message: 'Nhap mat khau' }, { min: 6, message: 'Toi thieu 6 ky tu' }]}>
-                  <Input.Password placeholder="Mat khau dang nhap" />
-                </Form.Item>
-              </Col>
-            </Row>
+            <>
+              <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>
+                Thông tin đăng nhập
+              </Divider>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item label="Tên đăng nhập (Username)" name="username"
+                    rules={[{ required: true, message: 'Nhập username' }, { min: 3, message: 'Tối thiểu 3 ký tự' }]}>
+                    <Input prefix={<UserOutlined />} placeholder="VD: nguyenvana" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item label="Mật khẩu" name="password"
+                    rules={[{ required: true, message: 'Nhập mật khẩu' }, { min: 6, message: 'Tối thiểu 6 ký tự' }]}>
+                    <Input.Password placeholder="Mật khẩu đăng nhập" />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </>
           )}
-
           {editingUser && (
-            <Form.Item label="Doi mat khau" name="password" tooltip="Bo trong neu khong doi mat khau">
-              <Input.Password placeholder="Nhap mat khau moi neu can doi" />
+            <Form.Item label="Đổi mật khẩu" name="password"
+              tooltip="Bỏ trống nếu không muốn thay đổi mật khẩu hiện tại">
+              <Input.Password placeholder="Nhập mật khẩu mới (bỏ trống = giữ nguyên)" />
             </Form.Item>
           )}
 
+          {/* Thông tin cá nhân */}
+          <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>
+            Thông tin cá nhân
+          </Divider>
           <Row gutter={16}>
             <Col span={12}>
-              <Form.Item label="Ho ten" name="fullName" rules={[{ required: true, message: 'Nhap ho ten' }]}>
-                <Input placeholder="Ho ten day du" />
+              <Form.Item label="Họ và tên" name="fullName"
+                rules={[{ required: true, message: 'Nhập họ tên' }]}>
+                <Input placeholder="Họ tên đầy đủ" />
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item label="Email" name="email" rules={[{ required: true, message: 'Nhap email' }, { type: 'email', message: 'Email khong hop le' }]}>
+              <Form.Item label="Email" name="email"
+                rules={[{ required: true, message: 'Nhập email' }, { type: 'email', message: 'Email không hợp lệ' }]}>
                 <Input placeholder="email@company.com" />
               </Form.Item>
             </Col>
           </Row>
-
           <Row gutter={16}>
             <Col span={12}>
-              <Form.Item label="So dien thoai" name="phone">
+              <Form.Item label="Số điện thoại" name="phone">
                 <Input placeholder="090..." />
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item label="Role" name="roleId" rules={[{ required: true, message: 'Chon role' }]}>
-                <Select placeholder="Chon role" options={roles.map(role => ({ value: role.id, label: role.name }))} />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={16}>
-            <Col span={8}>
-              <Form.Item label="Phong ban" name="department">
-                <Input placeholder="Kinh doanh" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item label="Chuc vu" name="position">
-                <Input placeholder="Nhan vien" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item label="Trang thai" name="status" rules={[{ required: true }]}>
+              <Form.Item label="Trạng thái tài khoản" name="status" rules={[{ required: true }]}>
                 <Select options={STATUS_OPTIONS} />
               </Form.Item>
             </Col>
           </Row>
+
+          {/* Phân quyền */}
+          <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>
+            Phân quyền & Chức năng
+          </Divider>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item label="Role (nhóm quyền)" name="roleId"
+                rules={[{ required: true, message: 'Chọn role cho tài khoản' }]}>
+                <Select placeholder="Chọn role"
+                  options={roles.map(r => ({ value: r.id, label: r.name }))} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                label="Liên kết Khách hàng Portal"
+                name="customerId"
+                tooltip="Liên kết tài khoản với một khách hàng để họ truy cập Customer Portal. Bỏ trống cho nhân viên nội bộ."
+              >
+                <Select
+                  allowClear showSearch optionFilterProp="label"
+                  placeholder="Chọn khách hàng (nếu là tài khoản portal)..."
+                  options={customers.map(c => ({ value: c.id, label: `${c.name} (${c.code})` }))}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          {/* Thông tin công việc (chỉ hiển thị cho nhân viên) */}
+          {!userIsPortal && (
+            <>
+              <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>
+                Thông tin công việc <Text type="secondary" style={{ fontSize: 11 }}>(tùy chọn)</Text>
+              </Divider>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item label="Phòng ban" name="department">
+                    <Input placeholder="VD: Kinh doanh, IT, Marketing..." />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item label="Chức vụ" name="position">
+                    <Input placeholder="VD: Nhân viên, Trưởng phòng..." />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </>
+          )}
         </Form>
       </Modal>
 
+      {/* ── Role Modal ─────────────────────────────────────────────────────── */}
       <Modal
         open={roleModalOpen}
-        title={editingRole ? `Sua role - ${editingRole.name}` : 'Them role moi'}
+        title={
+          <Space>
+            <SafetyOutlined style={{ color: '#722ed1' }} />
+            {editingRole ? `Chỉnh sửa role — ${editingRole.name}` : 'Tạo role mới'}
+          </Space>
+        }
         onCancel={() => { setRoleModalOpen(false); setEditingRole(null); setSelectedPermissions([]) }}
         onOk={() => roleForm.submit()}
-        okText="Luu role"
-        cancelText="Huy"
+        okText="Lưu role"
+        cancelText="Hủy"
         confirmLoading={roleMutation.isPending}
-        width={980}
+        width={1000}
         destroyOnClose
       >
         <Form
           form={roleForm}
           layout="vertical"
           onFinish={values => roleMutation.mutate(values)}
-          style={{ marginTop: 12 }}
+          style={{ marginTop: 8 }}
         >
           <Row gutter={16}>
             <Col span={8}>
-              <Form.Item label="Ten role" name="name" rules={[{ required: true, message: 'Nhap ten role' }]}>
+              <Form.Item label="Tên role" name="name"
+                rules={[{ required: true, message: 'Nhập tên role' }]}>
                 <Input placeholder="VD: Sales Manager" />
               </Form.Item>
             </Col>
             <Col span={16}>
-              <Form.Item label="Mo ta" name="description">
-                <Input placeholder="Mo ta pham vi quyen cua role" />
+              <Form.Item label="Mô tả" name="description">
+                <Input placeholder="Mô tả phạm vi quyền của role này" />
               </Form.Item>
             </Col>
           </Row>
@@ -572,50 +741,62 @@ export default function AdminPermissionPage() {
 
         <Card
           size="small"
-          title={<Space><TeamOutlined />Ma tran phan quyen module/action</Space>}
+          title={
+            <Space>
+              <TeamOutlined />
+              <span>Ma trận phân quyền</span>
+              <Tag color="blue">{selectedPermissions.length} / {allPermissionCodes.length} quyền</Tag>
+            </Space>
+          }
           extra={
             <Checkbox
               checked={allPermissionCodes.length > 0 && selectedPermissions.length === allPermissionCodes.length}
               indeterminate={selectedPermissions.length > 0 && selectedPermissions.length < allPermissionCodes.length}
-              onChange={e => setAllPermissions(e.target.checked)}
+              onChange={e => setSelectedPermissions(e.target.checked ? allPermissionCodes : [])}
             >
-              Chon tat ca
+              Chọn tất cả
             </Checkbox>
           }
+          style={{ marginTop: 4 }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {catalog?.modules.map(module => {
-              const moduleCodes = module.actions.map(action => action.code)
-              const checkedCount = moduleCodes.filter(code => selectedPermissions.includes(code)).length
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {catalog?.modules.map(mod => {
+              const codes = mod.actions.map(a => a.code)
+              const checked = codes.filter(c => selectedPermissions.includes(c)).length
               return (
-                <div
-                  key={module.code}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '220px 1fr',
-                    gap: 12,
-                    alignItems: 'center',
-                    padding: '10px 12px',
-                    border: '1px solid #f0f0f0',
-                    borderRadius: 8,
-                    background: '#fff',
-                  }}
-                >
+                <div key={mod.code} style={{
+                  display: 'grid',
+                  gridTemplateColumns: '220px 1fr',
+                  gap: 12,
+                  alignItems: 'center',
+                  padding: '10px 12px',
+                  border: '1px solid #f0f0f0',
+                  borderRadius: 8,
+                  background: checked > 0 ? '#f6ffed' : '#fafafa',
+                  transition: 'background 0.2s',
+                }}>
                   <Checkbox
-                    checked={checkedCount === moduleCodes.length}
-                    indeterminate={checkedCount > 0 && checkedCount < moduleCodes.length}
-                    onChange={e => toggleModule(module, e.target.checked)}
+                    checked={checked === codes.length}
+                    indeterminate={checked > 0 && checked < codes.length}
+                    onChange={e => toggleModule(mod, e.target.checked)}
                   >
-                    <Text strong>{module.name}</Text>
+                    <Text strong>{mod.name}</Text>
+                    {checked > 0 && (
+                      <Tag style={{ marginLeft: 6, fontSize: 10 }} color="green">{checked}/{codes.length}</Tag>
+                    )}
                   </Checkbox>
-                  <Space wrap>
-                    {module.actions.map(action => (
+                  <Space wrap size={[8, 4]}>
+                    {mod.actions.map(a => (
                       <Checkbox
-                        key={action.code}
-                        checked={selectedPermissions.includes(action.code)}
-                        onChange={e => togglePermission(action.code, e.target.checked)}
+                        key={a.code}
+                        checked={selectedPermissions.includes(a.code)}
+                        onChange={e => {
+                          const s = new Set(selectedPermissions)
+                          e.target.checked ? s.add(a.code) : s.delete(a.code)
+                          setSelectedPermissions(Array.from(s))
+                        }}
                       >
-                        {action.label}
+                        <Text style={{ fontSize: 12 }}>{a.label}</Text>
                       </Checkbox>
                     ))}
                   </Space>

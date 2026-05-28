@@ -17,14 +17,14 @@ const queryClient = new QueryClient({
 })
 
 function ThemeApp() {
-  const isDark = useThemeStore(s => s.isDark)
+  const { isDark, primaryColor } = useThemeStore()
   return (
     <ConfigProvider
       locale={viVN}
       theme={{
         algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
         token: {
-          colorPrimary: '#1677ff',
+          colorPrimary: primaryColor,
           borderRadius: 10,
         },
       }}

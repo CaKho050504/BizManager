@@ -22,6 +22,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractType> ContractTypes => Set<ContractType>();
 
+    // Projects & Tickets
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectTask> ProjectTasks => Set<ProjectTask>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<SupportTicketComment> SupportTicketComments => Set<SupportTicketComment>();
+
     // Territory
     public DbSet<Region> Regions => Set<Region>();
     public DbSet<Territory> Territories => Set<Territory>();

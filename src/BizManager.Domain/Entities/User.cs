@@ -20,6 +20,8 @@ public class User : BaseEntity
     public Role Role { get; set; } = null!;
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
     public ICollection<Notification> Notifications { get; set; } = [];
+    public Guid? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
     public Employee? Employee { get; set; }
 }
 

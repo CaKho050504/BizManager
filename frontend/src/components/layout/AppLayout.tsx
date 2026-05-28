@@ -1,15 +1,16 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Layout, Menu, Avatar, Dropdown, Badge,
   Typography, Space, theme, Grid, Drawer,
-  Popover, Button, List, Empty, Tag,
+  Popover, Button, List, Empty, Tag, Tooltip,
 } from 'antd'
 import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,
   LogoutOutlined, UserOutlined, BellOutlined, DeleteOutlined,
   FileProtectOutlined, FileTextOutlined, SearchOutlined, MenuOutlined,
   SafetyCertificateOutlined, MoonOutlined, SunOutlined, FieldTimeOutlined,
-  HistoryOutlined,
+  HistoryOutlined, ProjectOutlined, CustomerServiceOutlined,
+  BgColorsOutlined, QuestionCircleOutlined,
 } from '@ant-design/icons'
 import { useThemeStore } from '../../store/themeStore'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
@@ -17,6 +18,8 @@ import { useAuthStore } from '../../store/authStore'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
 import { brand } from '../../config/brand'
+import CommandPalette from '../common/CommandPalette'
+import OnboardingTour, { useOnboardingTour } from '../common/OnboardingTour'
 
 interface NotificationItem {
   id: string
@@ -55,9 +58,18 @@ interface SubItem {
 const TOP_MODULES: TopModule[] = [
   { key: '/dashboard', icon: <DashboardOutlined />,        label: 'Tổng quan' },
   { key: 'crm',        icon: <TeamOutlined />,              label: 'CRM', defaultPath: '/customers' },
+  { key: 'projects',   icon: <ProjectOutlined />,           label: 'Dự án', defaultPath: '/admin/projects' },
+  { key: 'tickets',    icon: <CustomerServiceOutlined />,   label: 'Hỗ trợ', defaultPath: '/admin/tickets' },
   { key: 'seo',        icon: <GlobalOutlined />,            label: 'SEO', defaultPath: '/seo/keywords' },
   { key: 'reports',    icon: <BarChartOutlined />,          label: 'Báo cáo', defaultPath: '/reports/overview' },
   { key: 'admin',      icon: <SafetyCertificateOutlined />, label: 'Quản trị', defaultPath: '/admin/permissions' },
+]
+
+const PORTAL_TOP_MODULES: TopModule[] = [
+  { key: '/portal/dashboard',  icon: <DashboardOutlined />,       label: 'Tổng quan' },
+  { key: '/portal/projects',   icon: <ProjectOutlined />,         label: 'Dự án' },
+  { key: '/portal/contracts',  icon: <FileProtectOutlined />,     label: 'Hợp đồng' },
+  { key: '/portal/tickets',    icon: <CustomerServiceOutlined />, label: 'Hỗ trợ' },
 ]
 
 const SUB_MENUS: Record<string, SubItem[]> = {
@@ -83,12 +95,19 @@ const SUB_MENUS: Record<string, SubItem[]> = {
   ],
 }
 
-function getActiveModule(pathname: string): string {
+function getActiveModule(pathname: string, isPortal: boolean): string {
+  if (isPortal) {
+    if (pathname.startsWith('/portal/projects')) return '/portal/projects'
+    if (pathname.startsWith('/portal/tickets'))  return '/portal/tickets'
+    return '/portal/dashboard'
+  }
   if (pathname.startsWith('/seo'))        return 'seo'
   if (pathname.startsWith('/customers'))  return 'crm'
   if (pathname.startsWith('/contracts'))  return 'crm'
   if (pathname.startsWith('/follow-ups')) return 'crm'
   if (pathname.startsWith('/reports'))    return 'reports'
+  if (pathname.startsWith('/admin/projects')) return 'projects'
+  if (pathname.startsWith('/admin/tickets'))  return 'tickets'
   if (pathname.startsWith('/admin'))      return 'admin'
   return '/dashboard'
 }
@@ -116,12 +135,40 @@ export default function AppLayout() {
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [logoFailed, setLogoFailed] = useState(false)
-  const { isDark, toggleDark } = useThemeStore()
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const { isDark, toggleDark, primaryColor, setPrimaryColor } = useThemeStore()
+  const { open: tourOpen, startTour, closeTour } = useOnboardingTour()
+  const [colorPickerOpen, setColorPickerOpen] = useState(false)
+
+  const COLOR_PRESETS = [
+    { color: '#1677ff', label: 'Xanh dương (mặc định)' },
+    { color: '#52c41a', label: 'Xanh lá' },
+    { color: '#722ed1', label: 'Tím' },
+    { color: '#eb2f96', label: 'Hồng' },
+    { color: '#fa8c16', label: 'Cam' },
+    { color: '#f5222d', label: 'Đỏ' },
+    { color: '#13c2c2', label: 'Ngọc lam' },
+    { color: '#001b31', label: 'Navy' },
+  ]
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault()
+        setCommandPaletteOpen(prev => !prev)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   const isMobile = !screens.md   // xs, sm
   const isTablet = screens.md && !screens.lg
 
-  const activeModule  = getActiveModule(pathname)
+  const isPortal = !!user?.customerId
+  const topModules = isPortal ? PORTAL_TOP_MODULES : TOP_MODULES
+
+  const activeModule  = getActiveModule(pathname, isPortal)
   const subMenu       = SUB_MENUS[activeModule] ?? []
   const hasSidebar    = subMenu.length > 0 && !isMobile
   const SIDEBAR_W     = 200
@@ -178,14 +225,14 @@ export default function AppLayout() {
   const avatarNode = avatarSrc ? undefined : avatarLabel
 
   function handleTopClick(key: string) {
-    const mod = TOP_MODULES.find(m => m.key === key)
+    const mod = topModules.find(m => m.key === key)
     if (mod?.defaultPath) navigate(mod.defaultPath)
     else navigate(key)
   }
 
   function handleMobileMenuClick({ key }: { key: string }) {
     // sub-items start with '/', top modules may not
-    const mod = TOP_MODULES.find(m => m.key === key)
+    const mod = topModules.find(m => m.key === key)
     if (mod?.defaultPath) {
       navigate(mod.defaultPath)
       setMobileMenuOpen(false)
@@ -197,7 +244,7 @@ export default function AppLayout() {
   }
 
   // Build mobile menu tree (flattened with sub-items as children)
-  const mobileMenuItems = TOP_MODULES.map(m => {
+  const mobileMenuItems = topModules.map(m => {
     const subs = SUB_MENUS[m.key]
     if (subs) {
       return {
@@ -253,12 +300,12 @@ export default function AppLayout() {
                   </Space>
                 }
                 description={
-                  <Space direction="vertical" size={2}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                     <Text type="secondary" style={{ fontSize: 12 }}>{item.content}</Text>
                     <Text type="secondary" style={{ fontSize: 11 }}>
                       {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(item.createdAt))}
                     </Text>
-                  </Space>
+                  </div>
                 }
               />
             </List.Item>
@@ -342,7 +389,7 @@ export default function AppLayout() {
             theme="dark"
             mode="horizontal"
             selectedKeys={[activeModule]}
-            items={TOP_MODULES.map(m => ({ key: m.key, icon: m.icon, label: isTablet ? undefined : m.label }))}
+            items={topModules.map(m => ({ key: m.key, icon: m.icon, label: isTablet ? undefined : m.label }))}
             onClick={({ key }) => handleTopClick(key)}
             style={{
               flex: 1,
@@ -360,6 +407,51 @@ export default function AppLayout() {
 
         {/* Right: dark mode + bell + avatar */}
         <Space size={isMobile ? 8 : 16} style={{ flexShrink: 0, marginLeft: isMobile ? 0 : 18 }}>
+          <Button
+            type="text"
+            icon={<SearchOutlined style={{ color: 'rgba(255,255,255,0.65)', fontSize: 17 }} />}
+            onClick={() => setCommandPaletteOpen(true)}
+            title="Tìm kiếm nhanh (Ctrl + K)"
+            style={{ padding: '4px 8px', height: 36 }}
+          />
+          {/* Color picker */}
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            open={colorPickerOpen}
+            onOpenChange={setColorPickerOpen}
+            title={<span style={{ fontSize: 13 }}>Màu chủ đạo</span>}
+            content={
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 28px)', gap: 8, padding: '4px 0' }}>
+                {COLOR_PRESETS.map(p => (
+                  <Tooltip key={p.color} title={p.label} placement="top">
+                    <div
+                      onClick={() => { setPrimaryColor(p.color); setColorPickerOpen(false) }}
+                      style={{
+                        width: 28, height: 28,
+                        borderRadius: 6,
+                        background: p.color,
+                        cursor: 'pointer',
+                        border: primaryColor === p.color ? '2px solid #fff' : '2px solid transparent',
+                        boxShadow: primaryColor === p.color ? `0 0 0 2px ${p.color}` : 'none',
+                        transition: 'transform 0.15s',
+                      }}
+                      onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.15)')}
+                      onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+                    />
+                  </Tooltip>
+                ))}
+              </div>
+            }
+          >
+            <Button
+              type="text"
+              icon={<BgColorsOutlined style={{ color: 'rgba(255,255,255,0.65)', fontSize: 17 }} />}
+              title="Đổi màu chủ đạo"
+              style={{ padding: '4px 8px', height: 36 }}
+            />
+          </Popover>
+
           <Button
             type="text"
             icon={isDark
@@ -399,6 +491,7 @@ export default function AppLayout() {
             menu={{
               items: [
                 { key: 'profile', icon: <UserOutlined />, label: 'Trang cá nhân', onClick: () => navigate('/profile') },
+                { key: 'tour', icon: <QuestionCircleOutlined />, label: 'Xem lại hướng dẫn', onClick: startTour },
                 { type: 'divider' },
                 { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true, onClick: handleLogout },
               ],
@@ -435,8 +528,7 @@ export default function AppLayout() {
         open={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
         placement="left"
-        width={240}
-        styles={{ header: { background: '#001b31', color: '#fff' }, body: { padding: 0, background: '#001b31' } }}
+        styles={{ header: { background: '#001b31', color: '#fff' }, body: { padding: 0, background: '#001b31' }, wrapper: { width: 240 } }}
         title={<span style={{ color: '#fff', fontWeight: 700 }}>{brand.logoAlt}</span>}
       >
         <Menu
@@ -476,7 +568,7 @@ export default function AppLayout() {
               color: token.colorTextTertiary,
               textTransform: 'uppercase',
             }}>
-              {TOP_MODULES.find(m => m.key === activeModule)?.label}
+              {topModules.find(m => m.key === activeModule)?.label}
             </div>
             <Menu
               mode="inline"
@@ -500,6 +592,11 @@ export default function AppLayout() {
         </Content>
       </Layout>
 
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+      />
+      <OnboardingTour open={tourOpen} onClose={closeTour} />
     </Layout>
   )
 }
