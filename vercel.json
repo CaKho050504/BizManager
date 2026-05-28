@@ -6,11 +6,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://germinatively-overformed-ilana.ngrok-free.dev/api/:path*"
+      "destination": "https://xcare-api.mangxuyenviet.vn/api/:path*"
     },
     {
       "source": "/uploads/:path*",
-      "destination": "https://germinatively-overformed-ilana.ngrok-free.dev/uploads/:path*"
+      "destination": "https://xcare-api.mangxuyenviet.vn/uploads/:path*"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
