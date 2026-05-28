@@ -37,7 +37,8 @@ export default function LoginPage() {
   })
 
   const handleGoogleLogin = () => {
-    window.location.href = '/api/auth/google/login'
+    const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+    window.location.href = `${base}/auth/google/login`
   }
 
   return (
