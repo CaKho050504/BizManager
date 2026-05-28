@@ -55,8 +55,11 @@ builder.Services.AddHttpClient("OpenRouter", client =>
 });
 
 // CORS
+var allowedOrigins = builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? ["http://localhost:5173"];
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
-    p.WithOrigins(builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? ["http://localhost:5173"])
+    p.SetIsOriginAllowed(origin =>
+        allowedOrigins.Contains(origin) ||
+        new Uri(origin).Host.EndsWith(".vercel.app"))
      .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 builder.Services.AddControllers();
