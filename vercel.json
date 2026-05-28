@@ -4,6 +4,14 @@
   "framework": "vite",
   "installCommand": "echo skip",
   "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://germinatively-overformed-ilana.ngrok-free.dev/api/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "https://germinatively-overformed-ilana.ngrok-free.dev/uploads/:path*"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
