@@ -21,11 +21,13 @@ public class DashboardController(LegacyDbContext legacy) : ControllerBase
 
         // Keywords from TSEO_Keyword
         var totalKw    = await legacy.TSeoKeywords.CountAsync();
-        var top3       = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index <= 3);
+        var ranked     = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index > 0);
+        var top3       = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index > 0 && k.Current_Index <= 3);
         var top4to10   = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 4  && k.Current_Index <= 10);
         var top11to20  = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 11 && k.Current_Index <= 20);
         var top21to50  = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 21 && k.Current_Index <= 50);
         var top51to100 = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 51 && k.Current_Index <= 100);
+        var unranked   = totalKw - ranked;
 
         // Articles from TSEO_BaiViet
         var totalArt     = await legacy.TSeoBaiViets.CountAsync();
@@ -48,7 +50,7 @@ public class DashboardController(LegacyDbContext legacy) : ControllerBase
 
         return Ok(new
         {
-            keywords  = new { total = totalKw, top3, top4to10, top11to20, top21to50, top51to100 },
+            keywords  = new { total = totalKw, ranked, unranked, top3, top4to10, top11to20, top21to50, top51to100 },
             articles  = new { total = totalArt, pending = pendingArt, thisMonth = thisMonthArt, lastMonth = lastMonthArt },
             customers = new { total = totalCustomers, active = activeCustomers, thisMonth = thisMonthCustomers },
             contracts = new { total = totalContracts, active = activeContracts },
@@ -60,19 +62,41 @@ public class DashboardController(LegacyDbContext legacy) : ControllerBase
     public async Task<IActionResult> GetTopKeywords()
     {
         var keywords = await legacy.TSeoKeywords
-            .Where(k => k.Current_Index != null && k.Current_Index <= 100)
-            .OrderBy(k => k.Current_Index)
-            .Take(10)
+            .OrderBy(k => k.Current_Index == null || k.Current_Index <= 0 ? 1 : 0)
+            .ThenBy(k => k.Current_Index)
+            .ThenBy(k => k.ID_Keyword)
+            .Take(15)
             .Select(k => new
             {
                 id       = k.ID_Keyword,
                 keyword  = k.Keyword,
                 position = k.Current_Index,
                 domain   = k.Link,
+                group    = k.Phan_Nhom,
+                status   = k.Status,
             })
             .ToListAsync();
 
         return Ok(keywords);
+    }
+
+    [HttpGet("keyword-groups")]
+    public async Task<IActionResult> GetKeywordGroups()
+    {
+        var rows = await legacy.TSeoKeywords
+            .GroupBy(k => string.IsNullOrWhiteSpace(k.Phan_Nhom) ? "Chua phan nhom" : k.Phan_Nhom!)
+            .Select(g => new
+            {
+                group = g.Key,
+                total = g.Count(),
+                ranked = g.Count(k => k.Current_Index != null && k.Current_Index > 0),
+                unranked = g.Count(k => k.Current_Index == null || k.Current_Index <= 0),
+            })
+            .OrderByDescending(x => x.total)
+            .ThenBy(x => x.group)
+            .ToListAsync();
+
+        return Ok(rows);
     }
 
     [HttpGet("keyword-trend")]
@@ -126,11 +150,7 @@ public class DashboardController(LegacyDbContext legacy) : ControllerBase
     [HttpGet("recent-leads")]
     public async Task<IActionResult> GetRecentLeads()
     {
-        var now        = DateTime.UtcNow;
-        var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-
         var leads = await legacy.TCustomers
-            .Where(c => c.RegDate >= monthStart)
             .OrderByDescending(c => c.RegDate)
             .Take(20)
             .Select(c => new
@@ -140,13 +160,13 @@ public class DashboardController(LegacyDbContext legacy) : ControllerBase
                 phone     = c.Phone,
                 source    = c.CustomerSource,
                 statusInt = c.Status,
-                regDate   = c.RegDate,
+                createdAt = c.RegDate,
             })
             .ToListAsync();
 
         var mapped = leads.Select(c => new
         {
-            c.id, c.name, c.phone, c.source, c.regDate,
+            c.id, c.name, c.phone, c.source, c.createdAt,
             status = c.statusInt switch { 1 => "Active", 2 => "Potential", 3 => "Inactive", _ => "Potential" },
         });
 

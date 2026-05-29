@@ -179,6 +179,43 @@ body {
   padding: 20px !important;
 }
 
+.dashboard-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.seo-overview-panel {
+  border: 1px solid #dbeafe !important;
+  box-shadow: 0 10px 30px rgba(2, 132, 199, 0.08) !important;
+}
+
+.seo-total-card {
+  height: 100%;
+  min-height: 156px;
+  border: 0 !important;
+  background: linear-gradient(135deg, #075985 0%, #0284c7 56%, #0f766e 100%) !important;
+  box-shadow: none !important;
+}
+
+.seo-total-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+}
+
+.dashboard-page .recharts-wrapper text {
+  letter-spacing: 0;
+}
+
+.dashboard-page .ant-statistic-content-suffix {
+  margin-left: 8px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 /* ── SEO rank badges ────────────────────────────────────────────────────────  */
 
 .rank-top3 {
