@@ -27,12 +27,12 @@ const { RangePicker } = DatePicker
 
 const { Text } = Typography
 
-const COLORS = ['#1677ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2', '#fa8c16', '#eb2f96']
+const COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316', '#ec4899']
 
 const STATUS_COLOR: Record<string, string> = {
-  Active: 'green', Potential: 'blue', Inactive: 'orange', Lost: 'red',
-  Draft: 'default', Review: 'blue', Published: 'green', Archived: 'gray',
-  Paused: 'orange',
+  Active: 'success', Potential: 'processing', Inactive: 'warning', Lost: 'error',
+  Draft: 'default', Review: 'processing', Published: 'success', Archived: 'warning',
+  Paused: 'warning',
 }
 
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => {
@@ -48,15 +48,33 @@ function StatCard({ title, value, suffix, icon, color }: {
   title: string; value: string | number; suffix?: string
   icon: React.ReactNode; color: string
 }) {
+  // Derive light background from color
+  const bgMap: Record<string, string> = {
+    '#0ea5e9': '#e0f2fe', '#10b981': '#d1fae5', '#f59e0b': '#fef3c7',
+    '#ef4444': '#fee2e2', '#8b5cf6': '#ede9fe', '#06b6d4': '#cffafe',
+    '#f97316': '#ffedd5', '#ec4899': '#fce7f3',
+    '#722ed1': '#ede9fe', '#fa8c16': '#ffedd5', '#f5222d': '#fee2e2',
+    '#13c2c2': '#cffafe', '#1677ff': '#dbeafe', '#52c41a': '#d1fae5',
+  }
+  const lightBg = bgMap[color] ?? '#f8fafc'
   return (
-    <Card style={{ borderTop: `3px solid ${color}` }}>
-      <Statistic
-        title={title}
-        value={value}
-        suffix={suffix}
-        prefix={<span style={{ color, marginRight: 4 }}>{icon}</span>}
-        valueStyle={{ fontSize: 24, fontWeight: 700 }}
-      />
+    <Card style={{ height: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+        <div style={{
+          width: 48, height: 48, borderRadius: 12, flexShrink: 0,
+          background: lightBg,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          color: color, fontSize: 22,
+        }}>
+          {icon}
+        </div>
+        <Statistic
+          title={<span style={{ color: '#64748b', fontSize: 12, fontWeight: 500 }}>{title}</span>}
+          value={value}
+          suffix={suffix}
+          valueStyle={{ fontSize: 22, fontWeight: 800, color: '#0f172a' }}
+        />
+      </div>
     </Card>
   )
 }
@@ -105,14 +123,14 @@ function OverviewTab({ year }: { year: number }) {
     <TabPane loading={isLoading} error={isError}>
       {data && (
         <Row gutter={[16, 16]}>
-          <Col span={6}><StatCard title="Tổng khách hàng" value={data.customers.total} icon={<TeamOutlined />} color="#1677ff" /></Col>
-          <Col span={6}><StatCard title="Khách đang hoạt động" value={data.customers.active} icon={<TeamOutlined />} color="#52c41a" /></Col>
-          <Col span={6}><StatCard title="Hợp đồng đang hiệu lực" value={data.contracts.active} icon={<FileTextOutlined />} color="#722ed1" /></Col>
-          <Col span={6}><StatCard title="Giá trị HĐ đang hiệu lực" value={fmtVnd(data.contracts.totalValue)} icon={<DollarOutlined />} color="#fa8c16" /></Col>
-          <Col span={6}><StatCard title={`KH mới năm ${year}`} value={data.customers.newThisYear} icon={<RiseOutlined />} color="#13c2c2" /></Col>
-          <Col span={6}><StatCard title={`Doanh thu năm ${year}`} value={fmtVnd(data.contracts.yearValue)} icon={<DollarOutlined />} color="#f5222d" /></Col>
-          <Col span={6}><StatCard title="Tổng từ khóa SEO" value={data.seo.totalKeywords} icon={<GlobalOutlined />} color="#1677ff" /></Col>
-          <Col span={6}><StatCard title="Từ khóa Top 10" value={data.seo.top10Keywords} icon={<TrophyOutlined />} color="#faad14" /></Col>
+          <Col span={6}><StatCard title="Tổng khách hàng" value={data.customers.total} icon={<TeamOutlined />} color="#0ea5e9" /></Col>
+          <Col span={6}><StatCard title="Khách đang hoạt động" value={data.customers.active} icon={<TeamOutlined />} color="#10b981" /></Col>
+          <Col span={6}><StatCard title="Hợp đồng đang hiệu lực" value={data.contracts.active} icon={<FileTextOutlined />} color="#8b5cf6" /></Col>
+          <Col span={6}><StatCard title="Giá trị HĐ đang hiệu lực" value={fmtVnd(data.contracts.totalValue)} icon={<DollarOutlined />} color="#f97316" /></Col>
+          <Col span={6}><StatCard title={`KH mới năm ${year}`} value={data.customers.newThisYear} icon={<RiseOutlined />} color="#06b6d4" /></Col>
+          <Col span={6}><StatCard title={`Doanh thu năm ${year}`} value={fmtVnd(data.contracts.yearValue)} icon={<DollarOutlined />} color="#ef4444" /></Col>
+          <Col span={6}><StatCard title="Tổng từ khóa SEO" value={data.seo.totalKeywords} icon={<GlobalOutlined />} color="#0ea5e9" /></Col>
+          <Col span={6}><StatCard title="Từ khóa Top 10" value={data.seo.top10Keywords} icon={<TrophyOutlined />} color="#f59e0b" /></Col>
         </Row>
       )}
     </TabPane>
@@ -140,7 +158,7 @@ function CustomersTab({ year }: { year: number }) {
                 <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />
-                <Bar dataKey="count" name="Khách mới" fill="#1677ff" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name="Khách mới" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </SectionCard>
@@ -167,7 +185,7 @@ function CustomersTab({ year }: { year: number }) {
                 <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
                 <YAxis type="category" dataKey="source" tick={{ fontSize: 11 }} width={80} />
                 <Tooltip />
-                <Bar dataKey="count" name="Số KH" fill="#13c2c2" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="count" name="Số KH" fill="#06b6d4" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </SectionCard>
@@ -179,7 +197,7 @@ function CustomersTab({ year }: { year: number }) {
                 <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
                 <YAxis type="category" dataKey="industry" tick={{ fontSize: 11 }} width={80} />
                 <Tooltip />
-                <Bar dataKey="count" name="Số KH" fill="#722ed1" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="count" name="Số KH" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </SectionCard>
@@ -191,7 +209,7 @@ function CustomersTab({ year }: { year: number }) {
                 <XAxis dataKey="type" tick={{ fontSize: 12 }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />
-                <Bar dataKey="count" name="Số lần" fill="#fa8c16" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name="Số lần" fill="#f97316" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </SectionCard>
@@ -239,7 +257,7 @@ function ContractsTab({ year }: { year: number }) {
                 <YAxis tick={{ fontSize: 12 }} tickFormatter={v => fmtVnd(v)} />
                 <Tooltip formatter={(v: unknown) => fmtVnd(Number(v))} />
                 <Legend />
-                <Bar dataKey="value" name="Giá trị (VND)" fill="#1677ff" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="value" name="Giá trị (VND)" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </SectionCard>
@@ -287,7 +305,7 @@ function ContractsTab({ year }: { year: number }) {
                 { title: 'Số HĐ', dataIndex: 'contractCount', align: 'right' as const, width: 80 },
                 {
                   title: 'Tổng giá trị', dataIndex: 'totalValue', align: 'right' as const,
-                  render: (v: number) => <Text strong style={{ color: '#1677ff' }}>{fmtVnd(v)}</Text>,
+                  render: (v: number) => <Text strong style={{ color: '#0ea5e9' }}>{fmtVnd(v)}</Text>,
                 },
               ]}
             />
@@ -308,7 +326,7 @@ function SeoTab({ year }: { year: number }) {
     refetchInterval: REFETCH_MS,
   })
 
-  const tierColors = ['#faad14', '#52c41a', '#1677ff', '#722ed1', '#13c2c2', '#d9d9d9']
+  const tierColors = ['#f59e0b', '#10b981', '#0ea5e9', '#8b5cf6', '#06b6d4', '#e2e8f0']
 
   return (
     <TabPane loading={isLoading} error={isError}>
@@ -322,9 +340,9 @@ function SeoTab({ year }: { year: number }) {
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <Line type="monotone" dataKey="top3"  name="Top 3"  stroke="#faad14" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="top10" name="Top 10" stroke="#52c41a" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="top20" name="Top 20" stroke="#1677ff" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="top3"  name="Top 3"  stroke="#f59e0b" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="top10" name="Top 10" stroke="#10b981" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="top20" name="Top 20" stroke="#0ea5e9" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </SectionCard>
@@ -356,8 +374,8 @@ function SeoTab({ year }: { year: number }) {
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="total" name="Tổng bài" fill="#1677ff" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="ai"    name="Bài AI"   fill="#722ed1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="total" name="Tổng bài" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="ai"    name="Bài AI"   fill="#8b5cf6" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </SectionCard>
@@ -425,7 +443,7 @@ const LEAD_STATUS_OPTS = [
   { value: 'Lost', label: 'Đã hủy hợp tác' },
 ]
 const FUNNEL_COLORS: Record<string, string> = {
-  Potential: '#1677ff', Active: '#52c41a', Inactive: '#fa8c16', Lost: '#ff4d4f',
+  Potential: '#0ea5e9', Active: '#10b981', Inactive: '#f59e0b', Lost: '#ef4444',
 }
 
 interface LeadItem {
@@ -566,20 +584,20 @@ function LeadTab() {
         {[
           {
             title: <Space size={4}><CalendarOutlined />Tổng lead kỳ này</Space>,
-            value: data?.total ?? 0, color: '#1677ff', icon: <TeamOutlined />,
+            value: data?.total ?? 0, color: '#0ea5e9', icon: <TeamOutlined />,
           },
           {
             title: <Space size={4}><SyncOutlined spin={isLoading} />Lead hôm nay</Space>,
-            value: data?.today ?? 0, color: '#52c41a', icon: <RiseOutlined />,
+            value: data?.today ?? 0, color: '#10b981', icon: <RiseOutlined />,
           },
           {
             title: <Space size={4}><UserSwitchOutlined />Tỉ lệ chuyển đổi</Space>,
-            value: data?.conversionRate ?? 0, suffix: '%', color: '#722ed1',
-            extra: <Progress percent={data?.conversionRate ?? 0} showInfo={false} strokeColor="#722ed1" size="small" style={{ marginTop: 8 }} />,
+            value: data?.conversionRate ?? 0, suffix: '%', color: '#8b5cf6',
+            extra: <Progress percent={data?.conversionRate ?? 0} showInfo={false} strokeColor="#8b5cf6" size="small" style={{ marginTop: 8 }} />,
           },
           {
             title: <Space size={4}><FireOutlined />Nguồn dẫn đầu</Space>,
-            value: topSourceLabel, color: '#fa8c16',
+            value: topSourceLabel, color: '#f97316',
             extra: bySource[0] && <Text type="secondary" style={{ fontSize: 12 }}>{bySource[0].count} lead · {funnelTotal > 0 ? Math.round(bySource[0].count / funnelTotal * 100) : 0}%</Text>,
           },
         ].map((card, i) => (
@@ -591,7 +609,7 @@ function LeadTab() {
                   value={card.value}
                   suffix={card.suffix}
                   prefix={card.icon && <span style={{ color: card.color, marginRight: 4 }}>{card.icon}</span>}
-                  valueStyle={{ color: card.color, fontSize: typeof card.value === 'string' ? 20 : 28, fontWeight: 700 }}
+                  valueStyle={{ color: card.color, fontSize: typeof card.value === 'string' ? 20 : 28, fontWeight: 800 }}
                 />
                 {card.extra}
               </Card>
@@ -610,15 +628,15 @@ function LeadTab() {
                 <AreaChart data={lineData} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="leadGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#1677ff" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#1677ff" stopOpacity={0} />
+                      <stop offset="5%" stopColor="#0ea5e9" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#0ea5e9" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="count" name="Lead" stroke="#1677ff"
+                  <Area type="monotone" dataKey="count" name="Lead" stroke="#0ea5e9"
                     fill="url(#leadGrad)" strokeWidth={2} dot={false} />
                 </AreaChart>
               </ResponsiveContainer>

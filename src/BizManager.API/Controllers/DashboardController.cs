@@ -1,6 +1,5 @@
 using BizManager.API.Authorization;
-using BizManager.Domain.Enums;
-using BizManager.Infrastructure.Data;
+using BizManager.Infrastructure.Data.Legacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,41 +10,66 @@ namespace BizManager.API.Controllers;
 [Route("api/[controller]")]
 [Authorize]
 [RequirePermission("dashboard.view")]
-public class DashboardController(AppDbContext db) : ControllerBase
+public class DashboardController(LegacyDbContext legacy) : ControllerBase
 {
     [HttpGet("stats")]
     public async Task<IActionResult> GetStats()
     {
-        var now = DateTime.UtcNow;
+        var now            = DateTime.UtcNow;
         var thisMonthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
         var lastMonthStart = thisMonthStart.AddMonths(-1);
 
-        var totalKw      = await db.SeoKeywords.CountAsync();
-        var top3         = await db.SeoKeywords.CountAsync(k => k.CurrentRanking <= 3);
-        var top4to10     = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 4  && k.CurrentRanking <= 10);
-        var top11to20    = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 11 && k.CurrentRanking <= 20);
-        var top21to50    = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 21 && k.CurrentRanking <= 50);
-        var top51to100   = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 51 && k.CurrentRanking <= 100);
-        var totalArt     = await db.SeoArticles.CountAsync();
-        var pendingArt   = await db.SeoArticles.CountAsync(a => a.Status == ArticleStatus.Draft || a.Status == ArticleStatus.Review);
-        var thisMonthArt = await db.SeoArticles.CountAsync(a => a.CreatedAt >= thisMonthStart);
-        var lastMonthArt = await db.SeoArticles.CountAsync(a => a.CreatedAt >= lastMonthStart && a.CreatedAt < thisMonthStart);
+        // Keywords from TSEO_Keyword
+        var totalKw    = await legacy.TSeoKeywords.CountAsync();
+        var top3       = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index <= 3);
+        var top4to10   = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 4  && k.Current_Index <= 10);
+        var top11to20  = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 11 && k.Current_Index <= 20);
+        var top21to50  = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 21 && k.Current_Index <= 50);
+        var top51to100 = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 51 && k.Current_Index <= 100);
+
+        // Articles from TSEO_BaiViet
+        var totalArt     = await legacy.TSeoBaiViets.CountAsync();
+        var pendingArt   = await legacy.TSeoBaiViets.CountAsync(a => a.Status == 0 || a.Status == 2);
+        var thisMonthArt = await legacy.TSeoBaiViets.CountAsync(a => a.Create_Date >= thisMonthStart);
+        var lastMonthArt = await legacy.TSeoBaiViets.CountAsync(a => a.Create_Date >= lastMonthStart && a.Create_Date < thisMonthStart);
+
+        // Customer stats from legacy TCustomer
+        var totalCustomers      = await legacy.TCustomers.CountAsync();
+        var activeCustomers     = await legacy.TCustomers.CountAsync(c => c.Status == 1);
+        var thisMonthCustomers  = await legacy.TCustomers.CountAsync(c => c.RegDate >= thisMonthStart);
+
+        // Contract stats from legacy TContract
+        var totalContracts      = await legacy.TContracts.CountAsync();
+        var activeContracts     = await legacy.TContracts.CountAsync(c => c.Status == 1);
+
+        // Project stats from legacy TProject
+        var totalProjects       = await legacy.TProjects.CountAsync();
+        var activeProjects      = await legacy.TProjects.CountAsync(p => p.Status == 1);
 
         return Ok(new
         {
-            keywords = new { total = totalKw, top3, top4to10, top11to20, top21to50, top51to100 },
-            articles = new { total = totalArt, pending = pendingArt, thisMonth = thisMonthArt, lastMonth = lastMonthArt },
+            keywords  = new { total = totalKw, top3, top4to10, top11to20, top21to50, top51to100 },
+            articles  = new { total = totalArt, pending = pendingArt, thisMonth = thisMonthArt, lastMonth = lastMonthArt },
+            customers = new { total = totalCustomers, active = activeCustomers, thisMonth = thisMonthCustomers },
+            contracts = new { total = totalContracts, active = activeContracts },
+            projects  = new { total = totalProjects, active = activeProjects },
         });
     }
 
     [HttpGet("top-keywords")]
     public async Task<IActionResult> GetTopKeywords()
     {
-        var keywords = await db.SeoKeywords
-            .Where(k => k.CurrentRanking != null && k.CurrentRanking <= 100)
-            .OrderBy(k => k.CurrentRanking)
+        var keywords = await legacy.TSeoKeywords
+            .Where(k => k.Current_Index != null && k.Current_Index <= 100)
+            .OrderBy(k => k.Current_Index)
             .Take(10)
-            .Select(k => new { id = k.Id, keyword = k.Keyword, position = k.CurrentRanking, volume = k.SearchVolume ?? 0 })
+            .Select(k => new
+            {
+                id       = k.ID_Keyword,
+                keyword  = k.Keyword,
+                position = k.Current_Index,
+                domain   = k.Link,
+            })
             .ToListAsync();
 
         return Ok(keywords);
@@ -54,42 +78,45 @@ public class DashboardController(AppDbContext db) : ControllerBase
     [HttpGet("keyword-trend")]
     public async Task<IActionResult> GetKeywordTrend()
     {
-        var startDate = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-11);
-
-        var trend = await db.SeoKeywordRankings
-            .Where(r => r.CheckedAt >= startDate)
-            .GroupBy(r => new { r.CheckedAt.Year, r.CheckedAt.Month })
-            .Select(g => new
-            {
-                year  = g.Key.Year,
-                month = g.Key.Month,
-                top3  = g.Count(r => r.Position <= 3),
-                top10 = g.Count(r => r.Position <= 10),
-                top20 = g.Count(r => r.Position <= 20),
-            })
-            .OrderBy(x => x.year).ThenBy(x => x.month)
+        var keywords = await legacy.TSeoKeywords
+            .Where(k => k.Last_Index_Date != null)
+            .Select(k => new { k.Last_Index_Date, k.Current_Index, k.Last_Index })
             .ToListAsync();
 
-        return Ok(trend.Select(x => new
+        var months = Enumerable.Range(0, 12)
+            .Select(i => DateTime.UtcNow.AddMonths(-i))
+            .Select(d => new { d.Year, d.Month })
+            .Reverse()
+            .ToList();
+
+        var result = months.Select(m =>
         {
-            month = $"T{x.month}/{x.year % 100:D2}",
-            x.top3, x.top10, x.top20,
-        }));
+            var inMonth = keywords.Where(k => k.Last_Index_Date?.Year == m.Year && k.Last_Index_Date?.Month == m.Month).ToList();
+            return new
+            {
+                month = $"T{m.Month}/{m.Year % 100:D2}",
+                top3  = inMonth.Count(k => k.Current_Index <= 3),
+                top10 = inMonth.Count(k => k.Current_Index <= 10),
+                top20 = inMonth.Count(k => k.Current_Index <= 20),
+            };
+        });
+
+        return Ok(result);
     }
 
     [HttpGet("recent-articles")]
     public async Task<IActionResult> GetRecentArticles()
     {
-        var articles = await db.SeoArticles
-            .OrderByDescending(a => a.CreatedAt)
+        var articles = await legacy.TSeoBaiViets
+            .OrderByDescending(a => a.Create_Date)
             .Take(15)
             .Select(a => new
             {
-                id        = a.Id,
+                id        = a.ID_BaiViet,
                 title     = a.Title,
-                status    = a.Status.ToString(),
-                wordCount = a.WordCount,
-                createdAt = a.CreatedAt,
+                status    = a.Status == 1 ? "Published" : a.Status == 2 ? "Review" : "Draft",
+                wordCount = (int?)null,
+                createdAt = a.Create_Date,
             })
             .ToListAsync();
 
@@ -99,25 +126,30 @@ public class DashboardController(AppDbContext db) : ControllerBase
     [HttpGet("recent-leads")]
     public async Task<IActionResult> GetRecentLeads()
     {
-        var now = DateTime.UtcNow;
+        var now        = DateTime.UtcNow;
         var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        var leads = await db.Customers
-            .Where(c => c.CreatedAt >= monthStart)
-            .OrderByDescending(c => c.CreatedAt)
+        var leads = await legacy.TCustomers
+            .Where(c => c.RegDate >= monthStart)
+            .OrderByDescending(c => c.RegDate)
             .Take(20)
             .Select(c => new
             {
-                id        = c.Id,
-                name      = c.Name,
+                id        = c.CustomerID,
+                name      = c.CustomerName,
                 phone     = c.Phone,
-                source    = c.Source,
-                industry  = c.Industry,
-                status    = c.Status.ToString(),
-                createdAt = c.CreatedAt,
+                source    = c.CustomerSource,
+                statusInt = c.Status,
+                regDate   = c.RegDate,
             })
             .ToListAsync();
 
-        return Ok(leads);
+        var mapped = leads.Select(c => new
+        {
+            c.id, c.name, c.phone, c.source, c.regDate,
+            status = c.statusInt switch { 1 => "Active", 2 => "Potential", 3 => "Inactive", _ => "Potential" },
+        });
+
+        return Ok(mapped);
     }
 }

@@ -22,10 +22,18 @@ function ThemeApp() {
     <ConfigProvider
       locale={viVN}
       theme={{
-        algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+        algorithm: theme.defaultAlgorithm,
         token: {
           colorPrimary: primaryColor,
-          borderRadius: 10,
+          borderRadius: 8,
+          colorSuccess:  '#10b981',
+          colorWarning:  '#f59e0b',
+          colorError:    '#ef4444',
+          colorBgLayout: '#f8fafc',
+          colorBgContainer: '#ffffff',
+          colorBgBase: '#ffffff',
+          fontFamily: "'Inter', system-ui, 'Segoe UI', Roboto, sans-serif",
+          fontSize: 14,
         },
       }}
     >

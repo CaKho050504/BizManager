@@ -23,35 +23,44 @@ const { useBreakpoint } = Grid
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface CustomerOption { id: string; name: string; code: string }
-interface ContractOption { id: string; code: string; name?: string; customerId: string; totalValue?: number }
+interface CustomerOption { id: number; name: string; code: string }
+interface ContractOption { id: number; code: string; name?: string; customerId: number; totalValue?: number }
 
 interface Project {
-  id: string
+  id: number
   name: string
   description?: string
-  customerId: string
+  customerId: number
   customerName: string
-  contractId?: string
+  contractId?: number
   contractCode?: string
+  domain?: string
   startDate: string
   endDate: string
   progress: number
-  status: string
-  createdAt: string
+  status: string | number
+  createdAt?: string
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const STATUS_DEFS = [
-  { value: 'Planning',   label: 'Lên kế hoạch',     color: 'default', bg: '#f5f5f5', icon: <CalendarOutlined /> },
-  { value: 'InProgress', label: 'Đang thực hiện',    color: 'blue',    bg: '#e6f4ff', icon: <PlayCircleOutlined /> },
-  { value: 'Suspended',  label: 'Tạm ngưng',         color: 'orange',  bg: '#fff7e6', icon: <PauseCircleOutlined /> },
-  { value: 'Completed',  label: 'Hoàn thành',        color: 'green',   bg: '#f6ffed', icon: <CheckCircleOutlined /> },
+  { value: 'Planning',   numValue: 1, label: 'Lên kế hoạch',     color: 'default', bg: '#f5f5f5', icon: <CalendarOutlined /> },
+  { value: 'InProgress', numValue: 2, label: 'Đang thực hiện',    color: 'blue',    bg: '#e6f4ff', icon: <PlayCircleOutlined /> },
+  { value: 'Suspended',  numValue: 3, label: 'Tạm ngưng',         color: 'orange',  bg: '#fff7e6', icon: <PauseCircleOutlined /> },
+  { value: 'Completed',  numValue: 4, label: 'Hoàn thành',        color: 'green',   bg: '#f6ffed', icon: <CheckCircleOutlined /> },
 ]
 
-function getDef(status: string) {
+function getDef(status: string | number) {
+  if (typeof status === 'number') {
+    return STATUS_DEFS.find(s => s.numValue === status) ?? STATUS_DEFS[0]
+  }
   return STATUS_DEFS.find(s => s.value === status) ?? STATUS_DEFS[0]
+}
+
+function getStatusStr(status: string | number): string {
+  if (typeof status === 'string') return status
+  return STATUS_DEFS.find(s => s.numValue === status)?.value ?? 'Planning'
 }
 
 function daysUntil(date: string) {
@@ -80,8 +89,8 @@ export default function ProjectListPage() {
   const [page, setPage]                   = useState(1)
   const [pageSize, setPageSize]           = useState(20)
   const [upsertOpen, setUpsertOpen]       = useState(false)
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
+  const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
   const [formProgress, setFormProgress]   = useState(0)
 
   // ── Queries ───────────────────────────────────────────────────────────────
@@ -128,7 +137,7 @@ export default function ProjectListPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/projects/${id}`),
+    mutationFn: (id: number) => api.delete(`/projects/${id}`),
     onSuccess: () => {
       message.success('Đã xóa dự án!')
       queryClient.invalidateQueries({ queryKey: ['projects'] })
@@ -163,9 +172,9 @@ export default function ProjectListPage() {
   const items = projectData?.items ?? []
   const stats = {
     total:       projectData?.total ?? 0,
-    inProgress:  items.filter(p => p.status === 'InProgress').length,
-    completed:   items.filter(p => p.status === 'Completed').length,
-    overdue:     items.filter(p => p.status !== 'Completed' && p.status !== 'Suspended' && daysUntil(p.endDate) < 0).length,
+    inProgress:  items.filter(p => getStatusStr(p.status) === 'InProgress').length,
+    completed:   items.filter(p => getStatusStr(p.status) === 'Completed').length,
+    overdue:     items.filter(p => getStatusStr(p.status) !== 'Completed' && getStatusStr(p.status) !== 'Suspended' && daysUntil(p.endDate) < 0).length,
   }
 
   // ── Table Columns ─────────────────────────────────────────────────────────
@@ -207,8 +216,8 @@ export default function ProjectListPage() {
       width: 200,
       render: (_, r) => {
         const days = daysUntil(r.endDate)
-        const isLate = days < 0 && r.status !== 'Completed'
-        const isSoon = days >= 0 && days <= 7 && r.status === 'InProgress'
+        const isLate = days < 0 && getStatusStr(r.status) !== 'Completed'
+        const isSoon = days >= 0 && days <= 7 && getStatusStr(r.status) === 'InProgress'
         return (
           <div>
             <div style={{ fontSize: 12 }}>
@@ -284,7 +293,7 @@ export default function ProjectListPage() {
   function renderMobileCard(r: Project) {
     const def = getDef(r.status)
     const days = daysUntil(r.endDate)
-    const isLate = days < 0 && r.status !== 'Completed'
+    const isLate = days < 0 && getStatusStr(r.status) !== 'Completed'
     return (
       <Card key={r.id} size="small" style={{ marginBottom: 10 }}
         styles={{ body: { padding: '12px 14px' } }}>
@@ -414,7 +423,7 @@ export default function ProjectListPage() {
             }}
             scroll={{ x: 960 }}
             rowClassName={r => {
-              if (r.status === 'Completed') return ''
+              if (getStatusStr(r.status) === 'Completed') return ''
               return daysUntil(r.endDate) < 0 ? 'row-overdue' : ''
             }}
           />
@@ -477,7 +486,7 @@ export default function ProjectListPage() {
                 <Select
                   showSearch optionFilterProp="label"
                   placeholder="Chọn khách hàng..."
-                  onChange={(v: string) => {
+                  onChange={(v: number) => {
                     setSelectedCustomerId(v)
                     form.setFieldsValue({ contractId: undefined })
                   }}

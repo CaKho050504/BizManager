@@ -8,6 +8,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 {
     public void Configure(EntityTypeBuilder<User> b)
     {
+        b.ToTable("BM_Users");
         b.HasKey(x => x.Id);
         b.Property(x => x.Username).HasMaxLength(100).IsRequired();
         b.Property(x => x.PasswordHash).HasMaxLength(256).IsRequired();

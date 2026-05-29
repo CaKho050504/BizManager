@@ -33,6 +33,7 @@ public class ReportEmailSchedulerService(IServiceProvider services, ILogger<Repo
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var legacyDb = scope.ServiceProvider.GetRequiredService<BizManager.Infrastructure.Data.Legacy.LegacyDbContext>();
         var emailService = scope.ServiceProvider.GetRequiredService<IEmailService>();
 
         var scheduleSetting = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == ScheduleKey, ct);
@@ -73,7 +74,7 @@ public class ReportEmailSchedulerService(IServiceProvider services, ILogger<Repo
             IncludePdf = schedule.IncludePdf,
         };
 
-        var controller = new ReportController(db, emailService);
+        var controller = new ReportController(db, legacyDb, emailService);
         var result = await controller.SendReportEmail(dto);
         if (result is ObjectResult { StatusCode: >= 400 } objectResult)
         {

@@ -29,13 +29,13 @@ interface RoleItem {
   userCount: number; permissions: string[]; createdAt: string
 }
 
-interface CustomerOption { id: string; name: string; code: string }
+interface CustomerOption { id: number; name: string; code: string }
 
 interface UserItem {
   id: string; username: string; email: string; fullName: string
   phone?: string; department?: string; position?: string
   lastLoginAt?: string; status: string; roleId: string; roleName: string
-  customerId?: string; customerName?: string; createdAt: string
+  customerId?: number; customerName?: string; createdAt: string
 }
 
 interface UserResponse { total: number; page: number; pageSize: number; items: UserItem[] }
@@ -197,7 +197,8 @@ export default function AdminPermissionPage() {
   function openCreateUser(isPortal = false) {
     setEditingUser(null); setUserIsPortal(isPortal)
     userForm.resetFields()
-    userForm.setFieldsValue({ status: 'Active' })
+    const defaultRole = roles.find(r => r.name === (isPortal ? 'Portal' : 'Staff'))?.id
+    userForm.setFieldsValue({ status: 'Active', roleId: defaultRole })
     setUserModalOpen(true)
   }
 
@@ -210,15 +211,6 @@ export default function AdminPermissionPage() {
       customerId: user.customerId ?? undefined,
     })
     setUserModalOpen(true)
-  }
-
-  function openCreateRole() {
-    setEditingRole(null); setSelectedPermissions([]); roleForm.resetFields(); setRoleModalOpen(true)
-  }
-
-  function openEditRole(role: RoleItem) {
-    setEditingRole(role); setSelectedPermissions(role.permissions)
-    roleForm.setFieldsValue({ name: role.name, description: role.description }); setRoleModalOpen(true)
   }
 
   const toggleModule = (mod: PermissionModule, checked: boolean) => {
@@ -390,12 +382,12 @@ export default function AdminPermissionPage() {
       render: (_, role) => (
         <Space size={4}>
           <Tooltip title="Chỉnh sửa role và quyền">
-            <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditRole(role)} />
+            <Button size="small" type="text" icon={<EditOutlined />} disabled />
           </Tooltip>
           <Popconfirm title="Xóa role này?" description="Role không thể xóa nếu đang có user sử dụng."
             okText="Xóa" okType="danger" cancelText="Hủy"
             onConfirm={() => deleteRoleMutation.mutate(role.id)}>
-            <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={role.userCount > 0} />
+            <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled />
           </Popconfirm>
         </Space>
       ),
@@ -422,7 +414,9 @@ export default function AdminPermissionPage() {
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreateUser(true)}>Thêm tài khoản KH</Button>
             )}
             {activeTab === 'roles' && (
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreateRole}>Thêm role</Button>
+              <Tooltip title="AppClean phân quyền bằng USERS.IS_ADMIN và tài khoản portal trong TCustomer">
+                <Button type="primary" icon={<PlusOutlined />} disabled>Thêm role</Button>
+              </Tooltip>
             )}
           </Space>
         }
@@ -633,7 +627,7 @@ export default function AdminPermissionPage() {
             </Col>
             <Col span={12}>
               <Form.Item label="Email" name="email"
-                rules={[{ required: true, message: 'Nhập email' }, { type: 'email', message: 'Email không hợp lệ' }]}>
+                rules={[{ type: 'email', message: 'Email không hợp lệ' }]}>
                 <Input placeholder="email@company.com" />
               </Form.Item>
             </Col>

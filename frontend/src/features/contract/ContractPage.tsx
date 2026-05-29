@@ -22,30 +22,30 @@ const { useBreakpoint } = Grid
 
 type ContractStatus = 'Draft' | 'Active' | 'Expired' | 'Cancelled'
 
-interface ContractType { id: string; name: string }
-interface CustomerOption { id: string; name: string; code: string }
+interface ContractType { id: number; name: string }
+interface CustomerOption { id: number; name: string; code: string }
 
 interface Contract {
-  id: string
+  id: number
   code: string
   name?: string
-  customerId: string
+  customerId: number
   customerName: string
-  contractTypeId: string
-  contractTypeName: string
+  contractTypeId?: number
+  contractTypeName?: string
   startDate: string
   endDate: string
-  value: number
+  value?: number
   taxRate?: number
   taxAmount?: number
-  totalValue?: number
-  currency: string
+  totalValue: number
+  currency?: string
   status: ContractStatus
   signedBy?: string
   signedDate?: string
   signatureUrl?: string
   note?: string
-  createdAt: string
+  createdAt?: string
   modifiedAt?: string
 }
 
@@ -119,7 +119,7 @@ export default function ContractPage() {
   // ── Summary stats ──────────────────────────────────────────────────────────
 
   const activeContracts = data?.items.filter(c => c.status === 'Active') ?? []
-  const totalActiveValue = activeContracts.reduce((sum, c) => sum + (c.totalValue ?? c.value), 0)
+  const totalActiveValue = activeContracts.reduce((sum, c) => sum + (c.totalValue ?? c.value ?? 0), 0)
   const expiringSoon = activeContracts.filter(c => isExpiringSoon(c.endDate)).length
 
   // ── Mutations ──────────────────────────────────────────────────────────────
@@ -149,18 +149,18 @@ export default function ContractPage() {
   })
 
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
+    mutationFn: ({ id, status }: { id: number; status: string }) =>
       api.patch(`/contracts/${id}/status`, { status }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['contracts'] }),
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/contracts/${id}`),
+    mutationFn: (id: number) => api.delete(`/contracts/${id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['contracts'] }),
   })
 
   const signatureMutation = useMutation({
-    mutationFn: ({ id, ...body }: { id: string; base64Image: string; signedBy: string; signedDate: string }) =>
+    mutationFn: ({ id, ...body }: { id: number; base64Image: string; signedBy: string; signedDate: string }) =>
       api.post(`/contracts/${id}/signature`, body).then(r => r.data),
     onSuccess: () => {
       Modal.success({ content: 'Đã lưu chữ ký thành công! Hợp đồng chuyển sang trạng thái Đang hiệu lực.' })
@@ -171,7 +171,7 @@ export default function ContractPage() {
   })
 
   const clearSignatureMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/contracts/${id}/signature`),
+    mutationFn: (id: number) => api.delete(`/contracts/${id}/signature`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['contracts'] }),
   })
 
@@ -233,7 +233,7 @@ export default function ContractPage() {
           <Text strong>{r.customerName}</Text>
         </div>
         <div style={{ display: 'flex', gap: 16, fontSize: 12, color: '#595959', marginBottom: 10 }}>
-          <Text strong style={{ color: '#52c41a' }}>{fmtVnd(r.totalValue ?? r.value)}</Text>
+          <Text strong style={{ color: '#52c41a' }}>{fmtVnd(r.totalValue ?? r.value ?? 0)}</Text>
           <span>{fmtDate(r.startDate)} → {fmtDate(r.endDate)}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -286,7 +286,7 @@ export default function ContractPage() {
       title: 'Giá trị', width: 140, align: 'right',
       render: (_v, r) => (
         <Space direction="vertical" size={0} style={{ textAlign: 'right' }}>
-          <Text strong>{fmtVnd(r.totalValue ?? r.value)}</Text>
+          <Text strong>{fmtVnd(r.totalValue ?? r.value ?? 0)}</Text>
           {r.taxRate && <Text type="secondary" style={{ fontSize: 11 }}>VAT {r.taxRate}%</Text>}
         </Space>
       ),
@@ -658,14 +658,14 @@ export default function ContractPage() {
                 </Space>
               </Descriptions.Item>
               <Descriptions.Item label="Giá trị HĐ">
-                <Text strong style={{ color: '#1677ff' }}>{fmtVnd(viewing.value)} VND</Text>
+                <Text strong style={{ color: '#1677ff' }}>{fmtVnd(viewing.value ?? viewing.totalValue)} VND</Text>
               </Descriptions.Item>
               {viewing.taxRate && (
                 <Descriptions.Item label="Thuế VAT">{viewing.taxRate}% ({fmtVnd(viewing.taxAmount)} VND)</Descriptions.Item>
               )}
               <Descriptions.Item label="Tổng giá trị">
                 <Text strong style={{ fontSize: 16, color: '#52c41a' }}>
-                  {fmtVnd(viewing.totalValue ?? viewing.value)} VND
+                  {fmtVnd(viewing.totalValue ?? viewing.value ?? 0)} VND
                 </Text>
               </Descriptions.Item>
               <Descriptions.Item label="Người ký">{viewing.signedBy ?? '—'}</Descriptions.Item>

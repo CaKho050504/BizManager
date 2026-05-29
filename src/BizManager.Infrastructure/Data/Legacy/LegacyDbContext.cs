@@ -14,6 +14,9 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
     public DbSet<TProject> TProjects => Set<TProject>();
     public DbSet<TDataForSeoKeyword> TDataForSeoKeywords => Set<TDataForSeoKeyword>();
     public DbSet<TEmployee> TEmployees => Set<TEmployee>();
+    public DbSet<TSeoBaiViet> TSeoBaiViets => Set<TSeoBaiViet>();
+    public DbSet<TSeoCategoryBaiViet> TSeoCategoryBaiViets => Set<TSeoCategoryBaiViet>();
+    public DbSet<TSeoKeyword> TSeoKeywords => Set<TSeoKeyword>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -38,6 +41,8 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
         {
             e.ToTable("TContract");
             e.HasKey(x => x.ContractID);
+            e.Property(x => x.Total).HasPrecision(18, 2);
+            e.Property(x => x.ValueBefTax).HasPrecision(18, 2);
         });
 
         // TProject
@@ -59,6 +64,15 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
         {
             e.ToTable("TEmployee");
             e.HasKey(x => x.EmpID);
+        });
+
+        modelBuilder.Entity<TSeoBaiViet>(e => { e.ToTable("TSEO_BaiViet"); e.HasKey(x => x.ID_BaiViet); });
+        modelBuilder.Entity<TSeoCategoryBaiViet>(e => { e.ToTable("TSEO_Category_BaiViet"); e.HasKey(x => x.ID); });
+        modelBuilder.Entity<TSeoKeyword>(e =>
+        {
+            e.ToTable("TSEO_Keyword");
+            e.HasKey(x => x.ID_Keyword);
+            e.Property(x => x.Chi_Phi).HasPrecision(18, 2);
         });
     }
 }
