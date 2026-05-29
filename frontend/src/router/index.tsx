@@ -3,7 +3,6 @@ import { useAuthStore } from '../store/authStore'
 import AppLayout from '../components/layout'
 import LoginPage from '../features/auth/LoginPage'
 import GoogleCallbackPage from '../features/auth/GoogleCallbackPage'
-import DashboardPage from '../features/dashboard/DashboardPage'
 import CustomerListPage from '../features/customer/CustomerListPage'
 import SeoKeywordPage from '../features/seo/SeoKeywordPage'
 import SeoArticlePage from '../features/seo/SeoArticlePage'
@@ -31,7 +30,7 @@ function DashboardRedirect() {
   if (user?.customerId) {
     return <Navigate to="/portal/dashboard" replace />
   }
-  return <Navigate to="/seo/overview" replace />
+  return <Navigate to="/seo/keywords" replace />
 }
 
 export const router = createBrowserRouter([
@@ -42,11 +41,11 @@ export const router = createBrowserRouter([
     element: <PrivateRoute><AppLayout /></PrivateRoute>,
     children: [
       { index: true, element: <DashboardRedirect /> },
-      { path: 'dashboard', element: <Navigate to="/seo/overview" replace /> },
+      { path: 'dashboard', element: <Navigate to="/seo/keywords" replace /> },
       { path: 'customers', element: <CustomerListPage /> },
       { path: 'contracts', element: <ContractPage /> },
-      { path: 'seo', element: <Navigate to="/seo/overview" replace /> },
-      { path: 'seo/overview', element: <DashboardPage /> },
+      { path: 'seo', element: <Navigate to="/seo/keywords" replace /> },
+      { path: 'seo/overview', element: <Navigate to="/seo/keywords" replace /> },
       { path: 'seo/keywords', element: <SeoKeywordPage /> },
       { path: 'seo/articles', element: <SeoArticlePage /> },
       { path: 'territories', element: <TerritoryPage /> },

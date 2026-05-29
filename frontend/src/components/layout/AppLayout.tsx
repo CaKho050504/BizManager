@@ -59,7 +59,7 @@ const TOP_MODULES: TopModule[] = [
   { key: 'crm',        icon: <TeamOutlined />,              label: 'CRM', defaultPath: '/customers' },
   { key: 'projects',   icon: <ProjectOutlined />,           label: 'Dự án', defaultPath: '/admin/projects' },
   { key: 'tickets',    icon: <CustomerServiceOutlined />,   label: 'Hỗ trợ', defaultPath: '/admin/tickets' },
-  { key: 'seo',        icon: <GlobalOutlined />,            label: 'SEO', defaultPath: '/seo/overview' },
+  { key: 'seo',        icon: <GlobalOutlined />,            label: 'SEO', defaultPath: '/seo/keywords' },
   { key: 'reports',    icon: <BarChartOutlined />,          label: 'Báo cáo', defaultPath: '/reports/overview' },
   { key: 'admin',      icon: <SafetyCertificateOutlined />, label: 'Quản trị', defaultPath: '/admin/permissions' },
 ]
@@ -78,7 +78,6 @@ const SUB_MENUS: Record<string, SubItem[]> = {
     { key: '/follow-ups', icon: <FieldTimeOutlined />,   label: 'Công việc' },
   ],
   seo: [
-    { key: '/seo/overview', icon: <DashboardOutlined />, label: 'Tổng quan' },
     { key: '/seo/keywords', icon: <SearchOutlined />,    label: 'Từ khóa' },
     { key: '/seo/articles', icon: <FileTextOutlined />,  label: 'Bài viết' },
   ],
@@ -347,7 +346,7 @@ export default function AppLayout() {
         {/* Logo */}
         <div
           className="app-shell-logo"
-          onClick={() => navigate('/seo/overview')}
+          onClick={() => navigate('/seo/keywords')}
           role="button"
           aria-label="Về SEO"
           style={{

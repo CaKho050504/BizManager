@@ -1,13 +1,17 @@
 import { useMemo, useState } from 'react'
 import {
   App, Button, Card, Col, Divider, Form, Input, InputNumber, Modal,
-  Popconfirm, Row, Select, Space, Table, Tag, Tooltip,
+  Popconfirm, Progress, Row, Select, Skeleton, Space, Statistic, Table, Tag, Tooltip,
 } from 'antd'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import {
   DeleteOutlined, EditOutlined, FilterOutlined, PlusOutlined,
-  ReloadOutlined, SearchOutlined,
+  BarChartOutlined, GlobalOutlined, ReloadOutlined, SearchOutlined,
 } from '@ant-design/icons'
+import {
+  Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
+  Tooltip as ChartTooltip, XAxis, YAxis,
+} from 'recharts'
 import PageHeader from '../../components/common/PageHeader'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
@@ -22,6 +26,7 @@ interface SeoCategory { id: number; name: string; slug: string }
 interface SeoKeyword {
   id: number
   keyword: string
+  group?: string
   searchVolume?: number
   difficulty?: number
   currentRanking?: number
@@ -39,6 +44,7 @@ interface SeoKeyword {
 
 interface KeywordFormValues {
   keyword: string
+  group?: string
   searchVolume?: number
   difficulty?: number
   currentRanking?: number
@@ -62,6 +68,26 @@ interface AdvancedFilter {
   minRanking?: number
   maxRanking?: number
   sort?: SortValue
+}
+
+interface SeoDashboardStats {
+  keywords: {
+    total: number
+    ranked: number
+    unranked: number
+    top3: number
+    top4to10: number
+    top11to20: number
+    top21to50: number
+    top51to100: number
+  }
+}
+
+interface KeywordGroupSummary {
+  group: string
+  total: number
+  ranked: number
+  unranked: number
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -88,6 +114,9 @@ const SORT_OPTIONS = [
 ]
 
 const EMPTY_FILTER: AdvancedFilter = { search: '', sort: 'created-desc' }
+
+const RANK_COLORS = ['#f59e0b', '#16a34a', '#0284c7', '#7c3aed', '#475569', '#ef4444']
+const GROUP_COLORS = ['#0284c7', '#16a34a', '#f59e0b', '#7c3aed', '#ef4444', '#0f766e']
 
 function countActiveFilters(f: AdvancedFilter) {
   const vals: unknown[] = [f.status, f.minVolume, f.maxVolume,
@@ -140,6 +169,18 @@ export default function SeoKeywordPage() {
     }).then(r => r.data as { total: number; items: SeoKeyword[] }),
   })
 
+  const { data: overview, isLoading: overviewLoading } = useQuery({
+    queryKey: ['seo-keyword-overview'],
+    queryFn: () => api.get<SeoDashboardStats>('/dashboard/stats').then(r => r.data),
+    staleTime: 60_000,
+  })
+
+  const { data: keywordGroups = [], isLoading: groupLoading } = useQuery({
+    queryKey: ['seo-keyword-groups-summary'],
+    queryFn: () => api.get<KeywordGroupSummary[]>('/dashboard/keyword-groups').then(r => r.data),
+    staleTime: 60_000,
+  })
+
   const { data: fetchedCats = [], refetch: refetchCats } = useQuery({
     queryKey: ['seo-categories'],
     queryFn: () => api.get('/seo/keywords/categories').then(r => r.data as SeoCategory[]),
@@ -151,17 +192,36 @@ export default function SeoKeywordPage() {
     return [...fetchedCats, ...extraCats.filter(c => !ids.has(c.id))]
   }, [fetchedCats, extraCats])
 
+  const keywordStats = overview?.keywords
+  const totalKeywords = keywordStats?.total ?? data?.total ?? 0
+  const percentOfTotal = (value: number) => totalKeywords > 0 ? Math.round((value / totalKeywords) * 100) : 0
+  const rankChartData = keywordStats
+    ? [
+        { label: 'Top 3', value: keywordStats.top3 },
+        { label: 'Top 4-10', value: keywordStats.top4to10 },
+        { label: 'Top 11-20', value: keywordStats.top11to20 },
+        { label: 'Top 21-50', value: keywordStats.top21to50 },
+        { label: 'Top 51-100', value: keywordStats.top51to100 },
+        { label: 'Chưa hạng', value: keywordStats.unranked },
+      ]
+    : []
+  const groupChartData = keywordGroups.map((item, index) => ({
+    ...item,
+    fill: GROUP_COLORS[index % GROUP_COLORS.length],
+  }))
+
   // ── Mutations ──────────────────────────────────────────────────────────────
 
   const saveMutation = useMutation({
     mutationFn: (values: KeywordFormValues) => {
+      const selectedCategory = categories.find(c => c.id === values.categoryId)
       const payload = {
-        ...values,
-        keyword:    values.keyword.trim(),
-        language:   values.language || 'vi',
-        priority:   values.priority ?? 0,
-        status:     values.status ?? 'Active',
-        categoryId: values.categoryId || null,
+        keyword: values.keyword.trim(),
+        group: values.group?.trim() || selectedCategory?.name || null,
+        status: values.status ?? 'Active',
+        link: values.targetUrl || null,
+        cost: undefined,
+        seoId: undefined,
       }
       return editing
         ? api.put(`/seo/keywords/${editing.id}`, payload)
@@ -219,6 +279,7 @@ export default function SeoKeywordPage() {
       status:         normalized,
       tags:           record.tags,
       note:           record.note,
+      group:          record.group ?? record.category?.name,
       categoryId:     record.category?.id,
     })
     setModalOpen(true)
@@ -243,10 +304,14 @@ export default function SeoKeywordPage() {
           )}
         </Space>
       ),
-    },
-    {
-      title: 'Nhóm', dataIndex: ['category', 'name'], width: 160,
-      render: v => v ? <Tag color="purple" style={{ borderRadius: 20 }}>{v}</Tag> : <span style={{ color: '#cbd5e1' }}>–</span>,
+    },    {
+      title: 'Nhóm', width: 160,
+      render: (_v, record) => {
+        const group = record.group ?? record.category?.name
+        return group
+          ? <Tag color="purple" style={{ borderRadius: 20 }}>{group}</Tag>
+          : <span style={{ color: '#cbd5e1' }}>-</span>
+      },
     },
     {
       title: 'Volume', dataIndex: 'searchVolume', width: 100, align: 'right',
@@ -430,6 +495,80 @@ export default function SeoKeywordPage() {
           )}
         </Form>
       </PageHeader>
+
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Col xs={24} lg={6}>
+          <Card className="seo-total-card" bordered={false}>
+            {overviewLoading ? <Skeleton active paragraph={{ rows: 2 }} /> : (
+              <>
+                <span style={{ color: 'rgba(255,255,255,.78)', fontWeight: 600 }}>Tổng từ khóa</span>
+                <div style={{ color: '#fff', fontSize: 46, fontWeight: 900, lineHeight: 1, marginTop: 12 }}>
+                  {totalKeywords.toLocaleString('vi-VN')}
+                </div>
+                <span style={{ color: 'rgba(255,255,255,.74)' }}>
+                  {(keywordStats?.ranked ?? 0).toLocaleString('vi-VN')} đã có hạng, {(keywordStats?.unranked ?? 0).toLocaleString('vi-VN')} chưa có hạng
+                </span>
+              </>
+            )}
+          </Card>
+        </Col>
+        <Col xs={12} lg={6}>
+          <Card bordered={false} style={{ height: '100%' }}>
+            <Statistic title="Top 10" value={(keywordStats?.top3 ?? 0) + (keywordStats?.top4to10 ?? 0)} valueStyle={{ color: '#16a34a', fontWeight: 800 }} prefix={<GlobalOutlined />} />
+            <Progress percent={percentOfTotal((keywordStats?.top3 ?? 0) + (keywordStats?.top4to10 ?? 0))} strokeColor="#16a34a" showInfo={false} />
+          </Card>
+        </Col>
+        <Col xs={12} lg={6}>
+          <Card bordered={false} style={{ height: '100%' }}>
+            <Statistic title="Top 20" value={(keywordStats?.top3 ?? 0) + (keywordStats?.top4to10 ?? 0) + (keywordStats?.top11to20 ?? 0)} valueStyle={{ color: '#0284c7', fontWeight: 800 }} prefix={<BarChartOutlined />} />
+            <Progress percent={percentOfTotal((keywordStats?.top3 ?? 0) + (keywordStats?.top4to10 ?? 0) + (keywordStats?.top11to20 ?? 0))} strokeColor="#0284c7" showInfo={false} />
+          </Card>
+        </Col>
+        <Col xs={24} lg={6}>
+          <Card bordered={false} style={{ height: '100%' }}>
+            <Statistic title="Chưa có thứ hạng" value={keywordStats?.unranked ?? 0} valueStyle={{ color: '#ef4444', fontWeight: 800 }} />
+            <Progress percent={percentOfTotal(keywordStats?.unranked ?? 0)} strokeColor="#ef4444" showInfo={false} />
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Col xs={24} xl={15}>
+          <Card title="Phân bổ thứ hạng từ khóa" bordered={false}>
+            {overviewLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : (
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={rankChartData} margin={{ top: 10, right: 18, left: 0, bottom: 4 }}>
+                  <CartesianGrid stroke="#e5edf5" strokeDasharray="4 4" />
+                  <XAxis dataKey="label" tick={{ fill: '#475569', fontSize: 12 }} interval={0} />
+                  <YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 12 }} />
+                  <ChartTooltip cursor={{ fill: 'rgba(2,132,199,.08)' }} />
+                  <Bar dataKey="value" name="Số từ khóa" radius={[6, 6, 0, 0]} barSize={46}>
+                    {rankChartData.map((entry, index) => <Cell key={entry.label} fill={RANK_COLORS[index]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </Card>
+        </Col>
+        <Col xs={24} xl={9}>
+          <Card title="Nhóm SEO" bordered={false}>
+            {groupLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : groupChartData.length === 0 ? (
+              <div style={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
+                Chưa có nhóm SEO
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie data={groupChartData} dataKey="total" nameKey="group" outerRadius={104} innerRadius={58} paddingAngle={2}>
+                    {groupChartData.map((entry) => <Cell key={entry.group} fill={entry.fill} />)}
+                  </Pie>
+                  <ChartTooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </Card>
+        </Col>
+      </Row>
 
       {/* ── Table ── */}
       <Card styles={{ body: { padding: 0 } }}>
