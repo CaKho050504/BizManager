@@ -412,6 +412,12 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         }
         else if (!string.IsNullOrWhiteSpace(dto.Password))
         {
+            // Xác thực mật khẩu cũ nếu có
+            if (!string.IsNullOrWhiteSpace(dto.OldPassword) &&
+                customer.Login_Password != dto.OldPassword)
+            {
+                return BadRequest(new { message = "Mật khẩu cũ không đúng." });
+            }
             customer.Login_Password = dto.Password;
         }
 
@@ -440,6 +446,62 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
             CreatedAt = customer.RegDate,
             ModifiedAt = (DateTime?)null
         };
+    }
+
+    // ── Fix encoding UTF-8 stored as Latin-1 (TCustomer + TProject) ──────────
+    [HttpPost("fix-customer-encoding")]
+    [RequirePermission("admin.user.edit")]
+    public async Task<IActionResult> FixCustomerEncoding()
+    {
+        // Fix TCustomer
+        var customers = await legacy.TCustomers.ToListAsync();
+        int fixedCustomers = 0;
+        foreach (var c in customers)
+        {
+            bool changed = false;
+            var n1 = FixLatin1Utf8(c.CustomerName);    if (n1 != c.CustomerName)    { c.CustomerName    = n1; changed = true; }
+            var n2 = FixLatin1Utf8(c.Nguoi_Dai_Dien);  if (n2 != c.Nguoi_Dai_Dien)  { c.Nguoi_Dai_Dien  = n2; changed = true; }
+            var n3 = FixLatin1Utf8(c.Address1);         if (n3 != c.Address1)         { c.Address1        = n3; changed = true; }
+            var n4 = FixLatin1Utf8(c.ContactName);      if (n4 != c.ContactName)      { c.ContactName     = n4; changed = true; }
+            var n5 = FixLatin1Utf8(c.Note);             if (n5 != c.Note)             { c.Note            = n5; changed = true; }
+            var n6 = FixLatin1Utf8(c.CustomerSource);   if (n6 != c.CustomerSource)   { c.CustomerSource  = n6; changed = true; }
+            if (changed) fixedCustomers++;
+        }
+        await legacy.SaveChangesAsync();
+
+        // Fix TProject
+        var projects = await legacy.TProjects.ToListAsync();
+        int fixedProjects = 0;
+        foreach (var p in projects)
+        {
+            bool changed = false;
+            var p1 = FixLatin1Utf8(p.Name); if (p1 != p.Name) { p.Name = p1; changed = true; }
+            var p2 = FixLatin1Utf8(p.Note); if (p2 != p.Note) { p.Note = p2; changed = true; }
+            if (changed) fixedProjects++;
+        }
+        await legacy.SaveChangesAsync();
+
+        return Ok(new
+        {
+            message   = "Hoàn tất fix encoding.",
+            customers = $"{fixedCustomers}/{customers.Count} khách hàng",
+            projects  = $"{fixedProjects}/{projects.Count} dự án",
+        });
+    }
+
+    private static string FixLatin1Utf8(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return s ?? "";
+        // Kiểm tra có ký tự Latin-1 đặc trưng của UTF-8 bị đọc sai không
+        if (!s.Any(c => c > 127 && c < 256)) return s;
+        try
+        {
+            var bytes = s.Select(c => (byte)(c & 0xFF)).ToArray();
+            var decoded = Encoding.UTF8.GetString(bytes);
+            // Nếu decoded chứa replacement char → không fix (data không phải UTF-8)
+            return decoded.Contains('�') ? s : decoded;
+        }
+        catch { return s; }
     }
 
     private Guid? CurrentUserId()
@@ -499,7 +561,7 @@ public sealed record RolePermissionUpdateDto(List<string> Permissions);
 public sealed record UserCreateDto(
     string Username,
     string Password,
-    string Email,
+    string? Email,
     string FullName,
     string? Phone,
     string? Department,
@@ -509,9 +571,10 @@ public sealed record UserCreateDto(
     long? CustomerId);
 
 public sealed record UserUpdateDto(
-    string Email,
+    string? Email,
     string FullName,
     string? Password,
+    string? OldPassword,
     string? Phone,
     string? Department,
     string? Position,

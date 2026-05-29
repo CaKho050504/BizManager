@@ -9,7 +9,7 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import {
   AppstoreOutlined, ClearOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined,
   EyeOutlined, FileTextOutlined, FilterOutlined, PlusCircleOutlined, PlusOutlined,
-  RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined,
+  RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined, UserOutlined,
 } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -146,6 +146,8 @@ export default function SeoArticlePage() {
   const [generateForm] = Form.useForm<GenerateFormValues>()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<ArticleStatus | undefined>()
+  const [filterCustomerId, setFilterCustomerId] = useState<number | undefined>()
+  const [formCustomerId, setFormCustomerId]     = useState<number | undefined>()
   const [filterKeywordId, setFilterKeywordId] = useState<string | undefined>()
   const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>()
   const [filterAiGenerated, setFilterAiGenerated] = useState<boolean | undefined>()
@@ -169,14 +171,15 @@ export default function SeoArticlePage() {
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['seo-articles', {
-      search, status, filterKeywordId, filterCategoryId, filterAiGenerated,
+      search, status, filterCustomerId, filterKeywordId, filterCategoryId, filterAiGenerated,
       createdFrom, createdTo, minWords, maxWords, sort, page, pageSize,
     }],
     queryFn: () => api.get('/seo/articles', {
       params: {
-        search: search || undefined,
+        search:     search || undefined,
         status,
-        keywordId: filterKeywordId,
+        customerId: filterCustomerId,
+        keywordId:  filterKeywordId,
         categoryId: filterCategoryId,
         aiGenerated: filterAiGenerated,
         createdFrom,
@@ -202,6 +205,20 @@ export default function SeoArticlePage() {
     queryFn: () => api.get('/seo/keywords/categories').then(r => r.data as SeoCategory[]),
   })
 
+  const { data: customers = [] } = useQuery({
+    queryKey: ['customers-slim-article'],
+    queryFn:  () => api.get('/customers', { params: { pageSize: 500 } }).then(r => r.data.items as { id: number; name: string; code: string }[]),
+    staleTime: 300_000,
+  })
+
+  // Keywords theo customer đang chọn trong form (ưu tiên); fallback toàn bộ
+  const { data: customerKeywords = [] } = useQuery({
+    queryKey: ['keywords-by-customer', formCustomerId],
+    queryFn:  () => api.get(`/seo/keywords/by-customer/${formCustomerId}`).then(r => r.data as { id: number; keyword: string; projectName?: string }[]),
+    enabled:  !!formCustomerId,
+    staleTime: 60_000,
+  })
+
   const { data: keywordsData } = useQuery({
     queryKey: ['seo-keywords-options'],
     queryFn: () => api.get('/seo/keywords', { params: { pageSize: 100 } })
@@ -213,10 +230,15 @@ export default function SeoArticlePage() {
     [categories],
   )
 
-  const keywordOptions = useMemo(
-    () => (keywordsData?.items ?? []).map(k => ({ value: k.id, label: k.keyword })),
-    [keywordsData],
-  )
+  const keywordOptions = useMemo(() => {
+    if (formCustomerId && customerKeywords.length > 0) {
+      return customerKeywords.map(k => ({
+        value: String(k.id),
+        label: k.projectName ? `${k.keyword} [${k.projectName}]` : k.keyword,
+      }))
+    }
+    return (keywordsData?.items ?? []).map(k => ({ value: k.id, label: k.keyword }))
+  }, [formCustomerId, customerKeywords, keywordsData])
 
   const createCategoryQuick = async () => {
     const name = newCategoryName.trim()
@@ -474,6 +496,15 @@ export default function SeoArticlePage() {
           />
           <Select
             allowClear
+            placeholder="Khách hàng"
+            value={filterCustomerId}
+            showSearch optionFilterProp="label"
+            onChange={(v: number) => { setFilterCustomerId(v); setFilterKeywordId(undefined); setPage(1) }}
+            style={{ width: 200 }}
+            options={customers.map(c => ({ value: c.id, label: c.name }))}
+          />
+          <Select
+            allowClear
             placeholder="Trạng thái"
             value={status}
             options={statusOptions}
@@ -708,12 +739,41 @@ export default function SeoArticlePage() {
         width={900}
       >
         <Form form={form} layout="vertical" onFinish={values => saveMutation.mutate(values)}>
-          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Nhập tiêu đề' }]}>
-            <Input maxLength={500} />
-          </Form.Item>
+          {/* Gán khách hàng — chọn để lọc keyword */}
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item
+                label={<span style={{ fontWeight: 600 }}><UserOutlined style={{ marginRight: 4, color: '#1677ff' }} />Khách hàng</span>}
+              >
+                <Select
+                  allowClear showSearch optionFilterProp="label"
+                  placeholder="Chọn KH để lọc từ khóa..."
+                  value={formCustomerId}
+                  onChange={(v: number | undefined) => {
+                    setFormCustomerId(v)
+                    form.setFieldValue('keywordId', undefined)
+                  }}
+                  options={customers.map(c => ({ value: c.id, label: c.name }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="title" label={<span style={{ fontWeight: 600 }}>Tiêu đề bài viết</span>}
+                rules={[{ required: true, message: 'Nhập tiêu đề' }]}>
+                <Input maxLength={500} />
+              </Form.Item>
+            </Col>
+          </Row>
 
           <Space.Compact style={{ width: '100%', gap: 12 }}>
-            <Form.Item name="keywordId" label="Từ khóa" rules={[{ required: true, message: 'Chọn từ khóa' }]} style={{ flex: 1 }}>
+            <Form.Item name="keywordId" label={
+              <span>
+                Từ khóa{' '}
+                {formCustomerId
+                  ? <Tag color="blue" style={{ fontSize: 10, marginLeft: 4 }}>Theo khách hàng</Tag>
+                  : <Tag style={{ fontSize: 10, marginLeft: 4 }}>Tất cả</Tag>}
+              </span>
+            } rules={[{ required: true, message: 'Chọn từ khóa' }]} style={{ flex: 1 }}>
               <Select
                 showSearch
                 optionFilterProp="label"

@@ -279,6 +279,21 @@ public class TSeoBaiViet
     [Column("Str1")] public string? Str1 { get; set; }
 }
 
+// ── TLog_Web ──────────────────────────────────────────────────────────────────
+
+[Table("TLog_Web")]
+public class TLogWeb
+{
+    [Key][Column("ID")] public long ID { get; set; }
+    [Column("Link_Source")] public string? Link_Source { get; set; }
+    [Column("Link_Click")] public string? Link_Click { get; set; }
+    [Column("IP")] public string? IP { get; set; }
+    [Column("UserAgent")] public string? UserAgent { get; set; }
+    [Column("Log_Date")] public DateTime? Log_Date { get; set; }
+    [Column("Log_Type")] public string? Log_Type { get; set; }
+    [Column("Domain")] public string? Domain { get; set; }
+}
+
 // ── TSEO_Category_BaiViet ────────────────────────────────────────────────────
 
 [Table("TSEO_Category_BaiViet")]

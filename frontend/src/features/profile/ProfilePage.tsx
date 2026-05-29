@@ -47,13 +47,7 @@ const profileSchema = z.object({
 const passwordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu cũ'),
-    newPassword: z
-      .string()
-      .min(8, 'Mật khẩu mới tối thiểu 8 ký tự')
-      .regex(/[A-Z]/, 'Cần ít nhất 1 chữ hoa')
-      .regex(/[a-z]/, 'Cần ít nhất 1 chữ thường')
-      .regex(/\d/, 'Cần ít nhất 1 chữ số')
-      .regex(/[^A-Za-z0-9]/, 'Cần ít nhất 1 ký tự đặc biệt'),
+    newPassword: z.string().min(6, 'Mật khẩu mới tối thiểu 6 ký tự'),
     confirmPassword: z.string().min(1, 'Vui lòng xác nhận mật khẩu mới'),
   })
   .refine((data) => data.newPassword !== data.currentPassword, {

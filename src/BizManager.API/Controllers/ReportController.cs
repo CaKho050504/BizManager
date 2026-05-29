@@ -221,84 +221,127 @@ public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailSer
         });
     }
 
-    // ── Lead Analytics ────────────────────────────────────────────────────────
+    // ── Lead: TCustomer → TProject(domain) → TLog_Web ────────────────────────
+    // Luồng: Khách hàng tạo dự án → lưu CustomerID + Domain vào TProject
+    //        Lead report lấy Domain từ TProject → truy vấn TLog_Web theo Domain
 
     [HttpGet("leads")]
     public async Task<IActionResult> GetLeads(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
-        [FromQuery] string? source,
-        [FromQuery] string? status,
+        [FromQuery] string? search,
+        [FromQuery] string? domain,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
-        var now = DateTime.Now;
-        var fromDate = from.HasValue ? from.Value.Date : new DateTime(now.Year, now.Month, 1);
-        var toDate   = to.HasValue   ? to.Value.Date.AddDays(1) : now;
+        var now      = DateTime.Now;
+        var fromDate = from?.Date ?? new DateTime(now.Year, now.Month, 1);
+        var toDate   = to?.Date.AddDays(1) ?? now;
 
-        var q = legacy.TCustomers.AsQueryable();
-        q = q.Where(c => c.RegDate >= fromDate && c.RegDate <= toDate);
+        // Chuẩn hoá domain: bỏ http/https, trailing slash, lowercase
+        static string Norm(string? d) =>
+            (d ?? "").Replace("https://", "").Replace("http://", "").TrimEnd('/').ToLower().Trim();
 
-        if (!string.IsNullOrWhiteSpace(source))
-            q = q.Where(c => c.CustomerSource == source);
-
-        if (!string.IsNullOrWhiteSpace(status) && int.TryParse(status, out var statusInt))
-            q = q.Where(c => c.Status == statusInt);
-
-        var todayStart = new DateTime(now.Year, now.Month, now.Day);
-        var todayCount = await legacy.TCustomers.CountAsync(c => c.RegDate >= todayStart);
-
-        var total       = await q.CountAsync();
-        var activeCount = await q.CountAsync(c => c.Status == 1);
-
-        var bySource = await q
-            .GroupBy(c => c.CustomerSource ?? "Khác")
-            .Select(g => new { source = g.Key, count = g.Count() })
-            .OrderByDescending(x => x.count)
+        // ── Step 1: Lấy TProject có Domain + CustomerID ───────────────────────
+        var allProjects = await legacy.TProjects.AsNoTracking()
+            .Where(p => p.Domain != null && p.Domain != "" && p.CustomerID != null)
+            .Select(p => new { p.ProjectID, p.Name, p.Domain, p.CustomerID, p.Status })
             .ToListAsync();
 
-        var byStatus = await q
-            .GroupBy(c => c.Status)
-            .Select(g => new { status = g.Key.ToString(), count = g.Count() })
+        // Lọc theo domain filter nếu có
+        if (!string.IsNullOrWhiteSpace(domain))
+            allProjects = allProjects.Where(p => Norm(p.Domain).Contains(Norm(domain))).ToList();
+
+        // Build map: norm(domain) → project info (dùng ToList để giữ nhiều project cùng domain)
+        var domainSet = allProjects.Select(p => Norm(p.Domain)).Where(d => d != "").Distinct().ToHashSet();
+
+        // ── Step 2: Lấy TCustomer theo CustomerID từ TProject ─────────────────
+        var custIds = allProjects.Select(p => (long)p.CustomerID!.Value).Distinct().ToList();
+        var customers = await legacy.TCustomers.AsNoTracking()
+            .Where(c => custIds.Contains(c.CustomerID))
+            .Select(c => new { c.CustomerID, c.CustomerName, c.CustomerCode, c.Phone, c.Email, c.Status })
+            .ToListAsync();
+        var custMap = customers.ToDictionary(c => c.CustomerID);
+
+        // ── Step 3: Lấy TLog_Web trong khoảng ngày (load về C# rồi match domain)
+        // Không dùng LINQ string methods trong SQL vì EF Core không translate được
+        var rawLogs = await legacy.TLogWebs.AsNoTracking()
+            .Where(l => l.Log_Date >= fromDate && l.Log_Date < toDate
+                     && l.Domain != null && l.Domain != "")
+            .Select(l => new { l.Domain, l.IP, l.Log_Date })
             .ToListAsync();
 
-        var byDay = await q
-            .Where(c => c.RegDate.HasValue)
-            .GroupBy(c => new { c.RegDate!.Value.Year, c.RegDate.Value.Month, c.RegDate.Value.Day })
-            .Select(g => new { year = g.Key.Year, month = g.Key.Month, day = g.Key.Day, count = g.Count() })
-            .OrderBy(x => x.year).ThenBy(x => x.month).ThenBy(x => x.day)
-            .ToListAsync();
+        // Group theo norm domain trong C#
+        var logByDomain = rawLogs
+            .GroupBy(l => Norm(l.Domain))
+            .Where(g => domainSet.Contains(g.Key))
+            .ToDictionary(
+                g => g.Key,
+                g => new
+                {
+                    total     = g.Count(),
+                    uniqueIp  = g.Select(x => x.IP).Distinct().Count(),
+                    lastVisit = g.Max(x => x.Log_Date),
+                }
+            );
 
-        var items = await q
-            .OrderByDescending(c => c.RegDate)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(c => new
+        // ── Step 4: Ghép TProject + TCustomer + TLog_Web ─────────────────────
+        var rows = allProjects
+            .Select(p =>
             {
-                id     = c.CustomerID,
-                code   = c.CustomerCode,
-                name   = c.CustomerName,
-                phone  = c.Phone,
-                email  = c.Email,
-                source = c.CustomerSource,
-                status = c.Status.ToString(),
-                createdAt = c.RegDate,
+                var normDomain = Norm(p.Domain);
+                logByDomain.TryGetValue(normDomain, out var log);
+                custMap.TryGetValue((long)p.CustomerID!.Value, out var cust);
+                return new
+                {
+                    projectId      = p.ProjectID,
+                    projectName    = p.Name,
+                    domain         = p.Domain,
+                    projectStatus  = p.Status,
+                    customerId     = p.CustomerID,
+                    customerName   = cust?.CustomerName ?? "",
+                    customerCode   = cust?.CustomerCode ?? "",
+                    phone          = cust?.Phone ?? "",
+                    email          = cust?.Email ?? "",
+                    customerStatus = cust?.Status ?? 0,
+                    totalVisits    = log?.total ?? 0,
+                    uniqueIp       = log?.uniqueIp ?? 0,
+                    lastVisit      = log?.lastVisit,
+                };
             })
-            .ToListAsync();
+            .Where(r =>
+                string.IsNullOrWhiteSpace(search) ||
+                r.customerName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                r.projectName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                Norm(r.domain).Contains(Norm(search)))
+            .OrderByDescending(r => r.totalVisits)
+            .ThenBy(r => r.customerName)
+            .ToList();
 
-        return Ok(new
-        {
-            total,
-            today      = todayCount,
-            conversionRate = total > 0 ? Math.Round((double)activeCount / total * 100, 1) : 0.0,
-            topSource  = bySource.FirstOrDefault()?.source,
-            bySource,
-            byStatus,
-            byDay = byDay.Select(d => new { date = $"{d.day:D2}/{d.month:D2}", count = d.count }),
-            items,
-            page,
-            pageSize,
-        });
+        // ── Step 5: Thống kê ──────────────────────────────────────────────────
+        var total       = rows.Count;
+        var totalVisits = rows.Sum(r => r.totalVisits);
+
+        var topDomains = rows
+            .GroupBy(r => Norm(r.domain))
+            .Select(g => new { domain = g.First().domain, count = g.Sum(x => x.totalVisits) })
+            .OrderByDescending(x => x.count)
+            .Take(5)
+            .ToList();
+
+        // visitsByDay: group rawLogs (đã load về C#) theo ngày, chỉ tính domain có trong domainSet
+        var visitsByDay = rawLogs
+            .Where(l => domainSet.Contains(Norm(l.Domain)))
+            .Where(l => l.Log_Date.HasValue)
+            .GroupBy(l => l.Log_Date!.Value.Date)
+            .Select(g => new { date = g.Key, count = g.Count() })
+            .OrderBy(x => x.date)
+            .Select(x => new { date = x.date.ToString("dd/MM"), count = x.count })
+            .ToList();
+
+        var items = rows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        return Ok(new { total, totalVisits, topDomains, visitsByDay, items, page, pageSize });
     }
 
     // ── Send report via email ─────────────────────────────────────────────────

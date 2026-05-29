@@ -9,7 +9,7 @@ import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
   ProjectOutlined, CheckCircleOutlined, SyncOutlined, PlayCircleOutlined,
   CalendarOutlined, UserOutlined, EyeOutlined, WarningOutlined,
-  FileTextOutlined, ClockCircleOutlined, PauseCircleOutlined,
+  FileTextOutlined, ClockCircleOutlined, PauseCircleOutlined, GlobalOutlined,
 } from '@ant-design/icons'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -204,11 +204,22 @@ export default function ProjectListPage() {
       title: 'Khách hàng',
       dataIndex: 'customerName',
       width: 180,
-      render: (v: string) => (
-        <Space size={4}>
-          <UserOutlined style={{ color: '#1677ff' }} />
-          <Text strong style={{ fontSize: 13 }}>{v}</Text>
-        </Space>
+      render: (v: string, r: Project) => (
+        <div>
+          <Space size={4}>
+            <UserOutlined style={{ color: '#1677ff' }} />
+            <Text strong style={{ fontSize: 13 }}>{v}</Text>
+          </Space>
+          {r.domain && (
+            <div style={{ fontSize: 11, color: '#0ea5e9', marginTop: 2 }}>
+              <GlobalOutlined style={{ marginRight: 3 }} />
+              <a href={r.domain.startsWith('http') ? r.domain : `https://${r.domain}`}
+                target="_blank" rel="noreferrer" style={{ color: '#0ea5e9' }}>
+                {r.domain.replace(/^https?:\/\//, '')}
+              </a>
+            </div>
+          )}
+        </div>
       ),
     },
     {
@@ -522,6 +533,28 @@ export default function ProjectListPage() {
               </Form.Item>
             </Col>
           </Row>
+
+          {/* Domain website */}
+          <Form.Item
+            label={
+              <Space size={4}>
+                <GlobalOutlined style={{ color: '#0ea5e9' }} />
+                <span>Domain website khách hàng</span>
+                <Text type="secondary" style={{ fontSize: 11 }}>(dùng để theo dõi traffic lead)</Text>
+              </Space>
+            }
+            name="domain"
+            rules={[{
+              pattern: /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/.*)?$/i,
+              message: 'Domain không hợp lệ (VD: example.com hoặc https://example.com)',
+            }]}
+          >
+            <Input
+              prefix={<GlobalOutlined style={{ color: '#bfbfbf' }} />}
+              placeholder="VD: example.com hoặc https://example.com"
+              allowClear
+            />
+          </Form.Item>
 
           {/* Thời gian */}
           <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>

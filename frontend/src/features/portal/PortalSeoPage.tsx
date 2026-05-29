@@ -1,0 +1,825 @@
+import { useState } from 'react'
+import {
+  Alert, Badge, Button, Card, Col, DatePicker,
+  Descriptions, Divider, Drawer, Empty, Input, InputNumber, List, Row,
+  Select, Skeleton, Space, Spin, Statistic, Table, Tag, Tooltip, Typography,
+} from 'antd'
+import {
+  CloseOutlined, FileTextOutlined, FilterOutlined, GlobalOutlined,
+  ReloadOutlined, SearchOutlined, SortAscendingOutlined, TrophyOutlined,
+} from '@ant-design/icons'
+import {
+  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Legend, ResponsiveContainer,
+} from 'recharts'
+import { useLocation } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import dayjs from 'dayjs'
+import type { Dayjs } from 'dayjs'
+import api from '../../lib/axios'
+import PageHeader from '../../components/common/PageHeader'
+
+const { RangePicker } = DatePicker
+const { Text } = Typography
+
+const COLORS      = ['#0ea5e9','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#ec4899']
+const TIER_COLORS = ['#f59e0b','#10b981','#0ea5e9','#8b5cf6','#06b6d4','#e2e8f0']
+
+const ARTICLE_STATUS_COLOR: Record<string, string> = {
+  'Đã đăng': 'green', 'Chờ duyệt': 'orange', 'Đang làm': 'blue', 'Nháp': 'default',
+}
+const ARTICLE_STATUS_HEX: Record<string, string> = {
+  'Đã đăng': '#10b981', 'Chờ duyệt': '#fa8c16', 'Đang làm': '#0ea5e9', 'Nháp': '#94a3b8',
+}
+
+interface KeywordItem {
+  id: number; keyword?: string; group?: string
+  currentRank?: number; lastRank?: number; link?: string
+  status: string; createdAt?: string; lastIndexDate?: string
+}
+
+// ── Rank badge ────────────────────────────────────────────────────────────────
+function rankBadge(current?: number, last?: number) {
+  if (!current) return <Tag color="default" style={{ fontSize: 11 }}>Chưa có</Tag>
+  const color = current <= 3 ? 'gold' : current <= 10 ? 'green' : current <= 30 ? 'blue' : 'default'
+  const diff  = last != null ? last - current : 0
+  const trend = diff > 0
+    ? <span style={{ color: '#52c41a', fontSize: 10, marginLeft: 2 }}>▲{diff}</span>
+    : diff < 0
+    ? <span style={{ color: '#ef4444', fontSize: 10, marginLeft: 2 }}>▼{Math.abs(diff)}</span>
+    : null
+  return (
+    <Space size={4}>
+      <Tag color={color} style={{ fontWeight: 700, minWidth: 36, textAlign: 'center' }}>#{current}</Tag>
+      {trend}
+    </Space>
+  )
+}
+
+// ── Active filter tags ────────────────────────────────────────────────────────
+function ActiveFilters({ filters, onRemove }: {
+  filters: { key: string; label: string; value: string }[]
+  onRemove: (key: string) => void
+}) {
+  if (filters.length === 0) return null
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '6px 0' }}>
+      <Text type="secondary" style={{ fontSize: 12, lineHeight: '22px' }}>Đang lọc:</Text>
+      {filters.map(f => (
+        <Tag key={f.key} closable onClose={() => onRemove(f.key)}
+          style={{ borderRadius: 12, fontSize: 12 }} color="blue">
+          {f.label}: {f.value}
+        </Tag>
+      ))}
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KEYWORDS TAB
+// ─────────────────────────────────────────────────────────────────────────────
+function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isReportLoading: boolean }) {
+  const [search, setSearch]         = useState('')
+  const [status, setStatus]         = useState<string | undefined>()
+  const [group, setGroup]           = useState<string | undefined>()
+  const [tier, setTier]             = useState<string | undefined>()
+  const [minRank, setMinRank]       = useState<number | null>(null)
+  const [maxRank, setMaxRank]       = useState<number | null>(null)
+  const [sortBy, setSortBy]         = useState<string>('rank')
+  const [sortDir, setSortDir]       = useState<'asc' | 'desc'>('asc')
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [page, setPage]             = useState(1)
+  const [pageSize, setPageSize]     = useState(20)
+
+  // Drawer xem chi tiết từ khóa + bài viết
+  const [viewKw, setViewKw]         = useState<KeywordItem | null>(null)
+
+  const params = {
+    search:  search  || undefined,
+    status,
+    group,
+    tier,
+    minRank: minRank ?? undefined,
+    maxRank: maxRank ?? undefined,
+    sortBy,
+    sortDir,
+    page,
+    pageSize,
+  }
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['portal-seo-keywords', params],
+    queryFn:  () => api.get('/portal/seo/keywords', { params }).then(r => r.data),
+    staleTime: 60_000,
+  })
+
+  // Bài viết theo keyword đang xem
+  const { data: kwArticles = [], isLoading: kwArticlesLoading } = useQuery({
+    queryKey: ['portal-kw-articles', viewKw?.id],
+    queryFn:  () => api.get('/portal/seo/articles', { params: { keywordId: viewKw!.id, pageSize: 50 } })
+                      .then(r => r.data.items as any[]),
+    enabled: !!viewKw,
+    staleTime: 30_000,
+  })
+
+  const stats  = data?.stats
+  const items  = data?.items ?? []
+  const groups: string[] = data?.groups ?? []
+
+  function resetAll() {
+    setSearch(''); setStatus(undefined); setGroup(undefined); setTier(undefined)
+    setMinRank(null); setMaxRank(null); setSortBy('rank'); setSortDir('asc')
+    setPage(1)
+  }
+
+  // Active filter tags
+  const activeFilters = [
+    status   && { key: 'status',  label: 'Trạng thái', value: status === 'active' ? 'Đang theo dõi' : 'Tạm dừng' },
+    group    && { key: 'group',   label: 'Nhóm',       value: group },
+    tier     && { key: 'tier',    label: 'Top',        value: tier === 'top3' ? 'Top 3' : tier === 'top10' ? 'Top 10' : tier === 'top30' ? 'Top 30' : 'Chưa có hạng' },
+    (minRank || maxRank) && { key: 'rank', label: 'Hạng', value: `${minRank ?? '1'}–${maxRank ?? '∞'}` },
+  ].filter(Boolean) as { key: string; label: string; value: string }[]
+
+  function removeFilter(key: string) {
+    if (key === 'status') setStatus(undefined)
+    if (key === 'group')  setGroup(undefined)
+    if (key === 'tier')   setTier(undefined)
+    if (key === 'rank')   { setMinRank(null); setMaxRank(null) }
+    setPage(1)
+  }
+
+  const columns: import('antd').TableProps<KeywordItem>['columns'] = [
+    {
+      title: 'STT', width: 52, align: 'center' as const,
+      render: (_: unknown, __: unknown, i: number) => (page - 1) * pageSize + i + 1,
+    },
+    {
+      title: 'Từ khóa', dataIndex: 'keyword',
+      render: (v: string, r: KeywordItem) => (
+        <div>
+          <Button
+            type="link" style={{ padding: 0, fontWeight: 700, fontSize: 13, height: 'auto', textAlign: 'left' }}
+            onClick={() => setViewKw(r)}
+          >
+            {v}
+          </Button>
+          {r.group && <Tag style={{ marginLeft: 6, fontSize: 10, borderRadius: 10 }}>{r.group}</Tag>}
+          {r.link && (
+            <div style={{ marginTop: 2 }}>
+              <a href={r.link} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: '#0ea5e9' }}>
+                <GlobalOutlined style={{ marginRight: 3 }} />
+                {r.link.replace(/^https?:\/\//, '').substring(0, 55)}
+              </a>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: 'Hạng hiện tại', dataIndex: 'currentRank', width: 140,
+      sorter: true,
+      render: (v?: number, r?: KeywordItem) => rankBadge(v, r?.lastRank),
+    },
+    {
+      title: 'Hạng trước', dataIndex: 'lastRank', width: 95,
+      render: (v?: number) => v ? <Tag>#{v}</Tag> : <Text type="secondary" style={{ fontSize: 11 }}>—</Text>,
+    },
+    {
+      title: 'Trạng thái', dataIndex: 'status', width: 120,
+      render: (v: string) => (
+        <Badge
+          status={v === 'active' ? 'success' : 'default'}
+          text={<span style={{ fontSize: 12 }}>{v === 'active' ? 'Đang theo dõi' : 'Tạm dừng'}</span>}
+        />
+      ),
+    },
+    {
+      title: 'Cập nhật', dataIndex: 'lastIndexDate', width: 110,
+      render: (v?: string) => v ? <span style={{ fontSize: 12 }}>{dayjs(v).format('DD/MM/YYYY')}</span> : '—',
+    },
+  ]
+
+  if (isError) return <Alert type="error" message="Không thể tải dữ liệu từ khóa" showIcon />
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+
+      {/* Stat Cards */}
+      <Row gutter={[12, 12]}>
+        {[
+          { title: 'Tổng từ khóa',    value: stats?.total ?? 0,     color: '#0ea5e9', icon: <SearchOutlined /> },
+          { title: 'Top 3',           value: stats?.top3 ?? 0,      color: '#f59e0b', icon: <TrophyOutlined /> },
+          { title: 'Top 10',          value: stats?.top10 ?? 0,     color: '#52c41a', icon: <TrophyOutlined /> },
+          { title: 'Chưa có thứ hạng', value: stats?.notRanked ?? 0, color: '#94a3b8', icon: <SearchOutlined /> },
+        ].map((s, i) => (
+          <Col xs={12} sm={6} key={i}>
+            <Skeleton loading={isLoading} active paragraph={{ rows: 1 }}>
+              <Card
+                style={{ borderTop: `3px solid ${s.color}`, borderRadius: 8, cursor: 'pointer' }}
+                onClick={() => {
+                  if (i === 1) { setTier('top3'); setPage(1) }
+                  else if (i === 2) { setTier('top10'); setPage(1) }
+                  else if (i === 3) { setTier('unranked'); setPage(1) }
+                  else { setTier(undefined); setPage(1) }
+                }}
+              >
+                <Statistic
+                  title={<span style={{ fontSize: 12, color: '#64748b' }}>{s.title}</span>}
+                  value={s.value}
+                  prefix={<span style={{ color: s.color, marginRight: 4 }}>{s.icon}</span>}
+                  valueStyle={{ color: s.color, fontWeight: 800 }}
+                />
+              </Card>
+            </Skeleton>
+          </Col>
+        ))}
+      </Row>
+
+      {/* Charts */}
+      <Row gutter={[14, 14]}>
+        <Col xs={24} md={16}>
+          <Card title={<Text strong>Xu hướng thứ hạng (12 tháng)</Text>}
+            styles={{ body: { padding: '12px' } }} loading={isReportLoading}
+            style={{ borderRadius: 8 }}>
+            <ResponsiveContainer width="100%" height={240}>
+              <LineChart data={reportData?.rankingTrend ?? []} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
+                <RTooltip />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                <Line type="monotone" dataKey="top3"  name="Top 3"  stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="top10" name="Top 10" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="top20" name="Top 20" stroke="#0ea5e9" strokeWidth={2} dot={{ r: 3 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </Card>
+        </Col>
+        <Col xs={24} md={8}>
+          <Card title={<Text strong>Phân bổ thứ hạng</Text>}
+            styles={{ body: { padding: '12px' } }} loading={isReportLoading}
+            style={{ borderRadius: 8, height: '100%' }}>
+            <ResponsiveContainer width="100%" height={240}>
+              <PieChart>
+                <Pie data={(reportData?.keywordTiers ?? []).filter((t: any) => t.count > 0)}
+                  dataKey="count" nameKey="tier" cx="50%" cy="50%"
+                  innerRadius={50} outerRadius={80} paddingAngle={3}>
+                  {(reportData?.keywordTiers ?? []).map((_: any, i: number) => (
+                    <Cell key={i} fill={TIER_COLORS[i % TIER_COLORS.length]} />
+                  ))}
+                </Pie>
+                <RTooltip formatter={(v: any) => [`${v} từ khóa`]} />
+              </PieChart>
+            </ResponsiveContainer>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* Filter panel */}
+      <Card styles={{ body: { padding: '12px 16px' } }} style={{ borderRadius: 8 }}>
+        {/* Basic filters */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Input.Search
+            placeholder="Tìm từ khóa..."
+            allowClear value={search}
+            onChange={e => { setSearch(e.target.value); setPage(1) }}
+            style={{ width: 220 }}
+          />
+          <Select allowClear placeholder="Trạng thái" value={status}
+            onChange={v => { setStatus(v); setPage(1) }} style={{ width: 150 }}
+            options={[
+              { value: 'active',   label: '● Đang theo dõi' },
+              { value: 'inactive', label: '○ Tạm dừng' },
+            ]} />
+          <Select allowClear placeholder="Nhóm TK" value={group}
+            onChange={v => { setGroup(v); setPage(1) }} style={{ width: 150 }}
+            options={groups.map(g => ({ value: g, label: g }))}
+          />
+          <Button
+            icon={<FilterOutlined />}
+            type={showAdvanced ? 'primary' : 'default'}
+            onClick={() => setShowAdvanced(v => !v)}
+          >
+            Lọc nâng cao {activeFilters.length > 0 && <Tag color="red" style={{ marginLeft: 4, fontSize: 10 }}>{activeFilters.length}</Tag>}
+          </Button>
+          <Button icon={<ReloadOutlined />} onClick={() => { resetAll(); refetch() }} />
+          <div style={{ marginLeft: 'auto' }}>
+            <Space size={6}>
+              <Text type="secondary" style={{ fontSize: 12 }}>Sắp xếp:</Text>
+              <Select value={sortBy} onChange={setSortBy} size="small" style={{ width: 120 }}
+                options={[
+                  { value: 'rank',    label: 'Thứ hạng' },
+                  { value: 'keyword', label: 'Từ khóa' },
+                  { value: 'updated', label: 'Cập nhật' },
+                ]} />
+              <Tooltip title={sortDir === 'asc' ? 'Tăng dần' : 'Giảm dần'}>
+                <Button size="small" icon={<SortAscendingOutlined />}
+                  type={sortDir === 'asc' ? 'default' : 'primary'}
+                  onClick={() => setSortDir(d => d === 'asc' ? 'desc' : 'asc')} />
+              </Tooltip>
+            </Space>
+          </div>
+        </div>
+
+        {/* Advanced filters panel */}
+        {showAdvanced && (
+          <>
+            <Divider style={{ margin: '12px 0' }} />
+            <Row gutter={[12, 8]} align="middle">
+              <Col xs={24} sm={12} md={8}>
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                  Lọc nhanh theo top
+                </Text>
+                <Space size={6} wrap>
+                  {[
+                    { value: undefined, label: 'Tất cả' },
+                    { value: 'top3',    label: 'Top 3',   color: '#f59e0b' },
+                    { value: 'top10',   label: 'Top 10',  color: '#10b981' },
+                    { value: 'top30',   label: 'Top 30',  color: '#0ea5e9' },
+                    { value: 'unranked', label: 'Chưa hạng', color: '#94a3b8' },
+                  ].map(t => (
+                    <Tag
+                      key={t.value ?? 'all'}
+                      color={tier === t.value ? (t.color ?? 'blue') : 'default'}
+                      style={{ cursor: 'pointer', borderRadius: 12, fontWeight: tier === t.value ? 700 : 400 }}
+                      onClick={() => { setTier(t.value); setPage(1) }}
+                    >
+                      {t.label}
+                    </Tag>
+                  ))}
+                </Space>
+              </Col>
+              <Col xs={24} sm={12} md={8}>
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                  Khoảng thứ hạng (từ — đến)
+                </Text>
+                <Space size={6}>
+                  <InputNumber
+                    min={1} max={200} placeholder="Từ hạng"
+                    value={minRank} onChange={v => { setMinRank(v); setPage(1) }}
+                    style={{ width: 100 }} size="small"
+                  />
+                  <Text>—</Text>
+                  <InputNumber
+                    min={1} max={200} placeholder="Đến hạng"
+                    value={maxRank} onChange={v => { setMaxRank(v); setPage(1) }}
+                    style={{ width: 100 }} size="small"
+                  />
+                </Space>
+              </Col>
+              <Col xs={24} sm={12} md={8} style={{ display: 'flex', alignItems: 'flex-end', paddingTop: 20 }}>
+                <Button size="small" icon={<CloseOutlined />} onClick={resetAll}>
+                  Xóa tất cả bộ lọc
+                </Button>
+              </Col>
+            </Row>
+          </>
+        )}
+
+        {/* Active filter chips */}
+        <ActiveFilters filters={activeFilters} onRemove={removeFilter} />
+      </Card>
+
+      {/* Table */}
+      <Card
+        styles={{ body: { padding: 0 } }}
+        title={
+          <Space>
+            <Text strong>Danh sách từ khóa SEO</Text>
+            <Tag color="blue">{data?.total ?? 0}</Tag>
+            {tier && <Tag color="orange">{tier === 'top3' ? 'Top 3' : tier === 'top10' ? 'Top 10' : tier === 'top30' ? 'Top 30' : 'Chưa có hạng'}</Tag>}
+          </Space>
+        }
+        style={{ borderRadius: 8 }}
+      >
+        <Table
+          rowKey="id"
+          columns={columns}
+          dataSource={items as KeywordItem[]}
+          loading={isLoading}
+          size="small"
+          scroll={{ x: 750 }}
+          rowClassName={(r: KeywordItem) =>
+            r.currentRank && r.currentRank <= 3 ? 'row-top3' :
+            r.currentRank && r.currentRank <= 10 ? 'row-top10' : ''
+          }
+          pagination={{
+            current: page, pageSize, total: data?.total ?? 0,
+            showSizeChanger: true, showTotal: t => `${t} từ khóa`,
+            onChange: (p, ps) => { setPage(p); setPageSize(ps) },
+          }}
+        />
+      </Card>
+
+      {/* ── Drawer chi tiết từ khóa + bài viết (read-only) ───────────────────── */}
+      <Drawer
+        title={
+          <Space>
+            <SearchOutlined style={{ color: '#0ea5e9' }} />
+            <Text strong style={{ fontSize: 15 }}>{viewKw?.keyword}</Text>
+            {viewKw?.group && <Tag style={{ borderRadius: 10 }}>{viewKw.group}</Tag>}
+          </Space>
+        }
+        open={!!viewKw}
+        onClose={() => setViewKw(null)}
+        width={580}
+        footer={null}
+      >
+        {viewKw && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            {/* Thông tin chi tiết từ khóa */}
+            <Card size="small" style={{ borderRadius: 8, background: '#f8fafc' }}>
+              <Descriptions column={2} size="small" styles={{ label: { fontSize: 12, color: '#64748b' }, content: { fontSize: 13 } }}>
+                <Descriptions.Item label="Thứ hạng hiện tại">
+                  {rankBadge(viewKw.currentRank, viewKw.lastRank)}
+                </Descriptions.Item>
+                <Descriptions.Item label="Hạng trước">
+                  {viewKw.lastRank ? <Tag>#{viewKw.lastRank}</Tag> : <Text type="secondary">—</Text>}
+                </Descriptions.Item>
+                <Descriptions.Item label="Trạng thái">
+                  <Badge
+                    status={viewKw.status === 'active' ? 'success' : 'default'}
+                    text={viewKw.status === 'active' ? 'Đang theo dõi' : 'Tạm dừng'}
+                  />
+                </Descriptions.Item>
+                <Descriptions.Item label="Cập nhật">
+                  {viewKw.lastIndexDate ? dayjs(viewKw.lastIndexDate).format('DD/MM/YYYY') : '—'}
+                </Descriptions.Item>
+                {viewKw.link && (
+                  <Descriptions.Item label="URL trang đích" span={2}>
+                    <a href={viewKw.link} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#0ea5e9' }}>
+                      {viewKw.link}
+                    </a>
+                  </Descriptions.Item>
+                )}
+              </Descriptions>
+            </Card>
+
+            {/* Bài viết liên quan */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <FileTextOutlined style={{ color: '#1677ff' }} />
+                <Text strong>Bài viết liên quan</Text>
+                <Tag color={kwArticles.length > 0 ? 'blue' : 'default'}>{kwArticles.length} bài</Tag>
+              </div>
+              {kwArticlesLoading ? (
+                <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
+              ) : kwArticles.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="Chưa có bài viết nào cho từ khóa này"
+                  style={{ padding: '20px 0' }}
+                />
+              ) : (
+                <List
+                  dataSource={kwArticles}
+                  renderItem={(a: any) => (
+                    <List.Item style={{ padding: '10px 0', alignItems: 'flex-start' }}>
+                      <div style={{ width: '100%' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                          <Text strong style={{ fontSize: 13, flex: 1 }}>
+                            {a.title || '(Chưa có tiêu đề)'}
+                          </Text>
+                          <Tag color={
+                            a.statusLabel === 'Đã đăng' ? 'green' :
+                            a.statusLabel === 'Chờ duyệt' ? 'orange' :
+                            a.statusLabel === 'Đang làm' ? 'blue' : 'default'
+                          } style={{ flexShrink: 0 }}>{a.statusLabel}</Tag>
+                        </div>
+                        {a.link && (
+                          <a href={a.link} target="_blank" rel="noreferrer"
+                            style={{ fontSize: 11, color: '#0ea5e9', display: 'block', marginTop: 3 }}>
+                            <GlobalOutlined style={{ marginRight: 3 }} />
+                            {a.link.replace(/^https?:\/\//, '').substring(0, 55)}
+                          </a>
+                        )}
+                        {a.metaDesc && (
+                          <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+                            {a.metaDesc.substring(0, 100)}{a.metaDesc.length > 100 ? '...' : ''}
+                          </Text>
+                        )}
+                        <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
+                          Tạo: {a.createdAt ? dayjs(a.createdAt).format('DD/MM/YYYY') : '—'}
+                          {a.finishedAt && <span style={{ marginLeft: 8, color: '#10b981' }}>· Hoàn thành: {dayjs(a.finishedAt).format('DD/MM/YYYY')}</span>}
+                        </div>
+                      </div>
+                    </List.Item>
+                  )}
+                />
+              )}
+            </div>
+          </div>
+        )}
+      </Drawer>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ARTICLES TAB
+// ─────────────────────────────────────────────────────────────────────────────
+function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isReportLoading: boolean }) {
+  const [search, setSearch]         = useState('')
+  const [status, setStatus]         = useState<string | undefined>()
+  const [keyword, setKeyword]       = useState('')
+  const [dateRange, setDateRange]   = useState<[Dayjs, Dayjs] | null>(null)
+  const [sortBy, setSortBy]         = useState<string>('created')
+  const [sortDir, setSortDir]       = useState<'asc' | 'desc'>('desc')
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [page, setPage]             = useState(1)
+  const [pageSize, setPageSize]     = useState(20)
+
+  const params = {
+    search:   search   || undefined,
+    status,
+    keyword:  keyword  || undefined,
+    dateFrom: dateRange?.[0].startOf('day').toISOString(),
+    dateTo:   dateRange?.[1].endOf('day').toISOString(),
+    sortBy,
+    sortDir,
+    page,
+    pageSize,
+  }
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['portal-seo-articles', params],
+    queryFn:  () => api.get('/portal/seo/articles', { params }).then(r => r.data),
+    staleTime: 60_000,
+  })
+
+  const items  = data?.items ?? []
+  const statusCounts: { status: string; count: number }[] = data?.statusCounts ?? []
+
+  function resetAll() {
+    setSearch(''); setStatus(undefined); setKeyword(''); setDateRange(null)
+    setSortBy('created'); setSortDir('desc'); setPage(1)
+  }
+
+  const activeFilters = [
+    status    && { key: 'status',  label: 'Trạng thái', value: status === '3' ? 'Đã đăng' : status === '2' ? 'Chờ duyệt' : status === '1' ? 'Đang làm' : 'Nháp' },
+    keyword   && { key: 'keyword', label: 'Từ khóa',    value: keyword },
+    dateRange && { key: 'date',    label: 'Ngày tạo',   value: `${dateRange[0].format('DD/MM')} – ${dateRange[1].format('DD/MM/YY')}` },
+  ].filter(Boolean) as { key: string; label: string; value: string }[]
+
+  function removeFilter(key: string) {
+    if (key === 'status')  setStatus(undefined)
+    if (key === 'keyword') setKeyword('')
+    if (key === 'date')    setDateRange(null)
+    setPage(1)
+  }
+
+  const datePresets: { label: string; value: [Dayjs, Dayjs] }[] = [
+    { label: '7 ngày qua',  value: [dayjs().subtract(6, 'day'), dayjs()] },
+    { label: 'Tháng này',   value: [dayjs().startOf('month'), dayjs()] },
+    { label: 'Tháng trước', value: [dayjs().subtract(1,'month').startOf('month'), dayjs().subtract(1,'month').endOf('month')] },
+    { label: '3 tháng',     value: [dayjs().subtract(2,'month').startOf('month'), dayjs()] },
+  ]
+
+  const columns = [
+    {
+      title: 'STT', width: 52, align: 'center' as const,
+      render: (_: unknown, __: unknown, i: number) => (page - 1) * pageSize + i + 1,
+    },
+    {
+      title: 'Tiêu đề bài viết',
+      render: (_: unknown, r: any) => (
+        <div>
+          <Text strong style={{ fontSize: 13 }}>{r.title || '(Chưa có tiêu đề)'}</Text>
+          {r.keyword && <Tag style={{ marginLeft: 6, fontSize: 10, borderRadius: 10 }}>{r.keyword}</Tag>}
+          {r.link && (
+            <a href={r.link} target="_blank" rel="noreferrer"
+              style={{ fontSize: 11, color: '#0ea5e9', display: 'block', marginTop: 2 }}>
+              <GlobalOutlined style={{ marginRight: 3 }} />
+              {r.link.replace(/^https?:\/\//, '').substring(0, 55)}
+            </a>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: 'Trạng thái', dataIndex: 'statusLabel', width: 120,
+      render: (v: string) => <Tag color={ARTICLE_STATUS_COLOR[v] ?? 'default'}>{v}</Tag>,
+    },
+    {
+      title: 'Ngày tạo', dataIndex: 'createdAt', width: 105, sorter: true,
+      render: (v?: string) => v ? <span style={{ fontSize: 12 }}>{dayjs(v).format('DD/MM/YYYY')}</span> : '—',
+    },
+    {
+      title: 'Hoàn thành', dataIndex: 'finishedAt', width: 105,
+      render: (v?: string) => v
+        ? <span style={{ fontSize: 12, color: '#10b981' }}>{dayjs(v).format('DD/MM/YYYY')}</span>
+        : <Text type="secondary" style={{ fontSize: 11 }}>Chưa xong</Text>,
+    },
+  ]
+
+  if (isError) return <Alert type="error" message="Không thể tải dữ liệu bài viết" showIcon />
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+
+      {/* Status summary chips */}
+      {statusCounts.length > 0 && (
+        <Card size="small" style={{ borderRadius: 8 }} styles={{ body: { padding: '10px 16px' } }}>
+          <Space wrap size={12}>
+            <Text type="secondary" style={{ fontSize: 12 }}>Tổng quan:</Text>
+            {statusCounts.map((s, i) => (
+              <Space key={i} size={4} style={{ cursor: 'pointer' }}
+                onClick={() => { setStatus(s.status === 'Đã đăng' ? '3' : s.status === 'Chờ duyệt' ? '2' : s.status === 'Đang làm' ? '1' : '0'); setPage(1) }}>
+                <Tag color={ARTICLE_STATUS_COLOR[s.status] ?? 'default'}>{s.status}</Tag>
+                <Text strong style={{ fontSize: 12, color: ARTICLE_STATUS_HEX[s.status] }}>{s.count}</Text>
+              </Space>
+            ))}
+          </Space>
+        </Card>
+      )}
+
+      {/* Charts */}
+      <Row gutter={[14, 14]}>
+        <Col xs={24} md={15}>
+          <Card title={<Text strong>Bài viết mới theo tháng</Text>}
+            styles={{ body: { padding: '12px' } }} loading={isReportLoading} style={{ borderRadius: 8 }}>
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={reportData?.monthlyArticles ?? []} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
+                <RTooltip />
+                <Legend iconType="rect" wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                <Bar dataKey="total" name="Tổng" fill="#0ea5e9" radius={[4,4,0,0]} />
+                <Bar dataKey="ai"    name="AI"   fill="#8b5cf6" radius={[4,4,0,0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </Card>
+        </Col>
+        <Col xs={24} md={9}>
+          <Card title={<Text strong>Theo trạng thái</Text>}
+            styles={{ body: { padding: '12px' } }} loading={isReportLoading}
+            style={{ borderRadius: 8, height: '100%' }}>
+            <ResponsiveContainer width="100%" height={220}>
+              {reportData?.articleByStatus?.length > 0 ? (
+                <PieChart>
+                  <Pie data={reportData.articleByStatus}
+                    dataKey="count" nameKey="statusLabel"
+                    cx="50%" cy="50%" innerRadius={48} outerRadius={72} paddingAngle={3}>
+                    {reportData.articleByStatus.map((e: any, i: number) => (
+                      <Cell key={i} fill={ARTICLE_STATUS_HEX[e.statusLabel] ?? COLORS[i % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <RTooltip formatter={(v: any) => [`${v} bài`]} />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                </PieChart>
+              ) : (
+                <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center' }}>
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có dữ liệu" />
+                </div>
+              )}
+            </ResponsiveContainer>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* Filter panel */}
+      <Card styles={{ body: { padding: '12px 16px' } }} style={{ borderRadius: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Input.Search
+            placeholder="Tìm tiêu đề bài viết..."
+            allowClear value={search}
+            onChange={e => { setSearch(e.target.value); setPage(1) }}
+            style={{ width: 230 }}
+          />
+          <Select allowClear placeholder="Trạng thái" value={status}
+            onChange={v => { setStatus(v); setPage(1) }} style={{ width: 140 }}
+            options={[
+              { value: '3', label: '✓ Đã đăng' },
+              { value: '2', label: '⏳ Chờ duyệt' },
+              { value: '1', label: '✎ Đang làm' },
+              { value: '0', label: '○ Nháp' },
+            ]} />
+          <Button
+            icon={<FilterOutlined />}
+            type={showAdvanced ? 'primary' : 'default'}
+            onClick={() => setShowAdvanced(v => !v)}
+          >
+            Lọc nâng cao {activeFilters.length > 0 && <Tag color="red" style={{ marginLeft: 4, fontSize: 10 }}>{activeFilters.length}</Tag>}
+          </Button>
+          <Button icon={<ReloadOutlined />} onClick={() => { resetAll(); refetch() }} />
+          <div style={{ marginLeft: 'auto' }}>
+            <Space size={6}>
+              <Text type="secondary" style={{ fontSize: 12 }}>Sắp xếp:</Text>
+              <Select value={sortBy} onChange={setSortBy} size="small" style={{ width: 120 }}
+                options={[
+                  { value: 'created',  label: 'Ngày tạo' },
+                  { value: 'finished', label: 'Hoàn thành' },
+                  { value: 'status',   label: 'Trạng thái' },
+                  { value: 'title',    label: 'Tiêu đề' },
+                ]} />
+              <Tooltip title={sortDir === 'asc' ? 'Tăng dần' : 'Giảm dần'}>
+                <Button size="small" icon={<SortAscendingOutlined />}
+                  type={sortDir === 'asc' ? 'default' : 'primary'}
+                  onClick={() => setSortDir(d => d === 'asc' ? 'desc' : 'asc')} />
+              </Tooltip>
+            </Space>
+          </div>
+        </div>
+
+        {/* Advanced filters */}
+        {showAdvanced && (
+          <>
+            <Divider style={{ margin: '12px 0' }} />
+            <Row gutter={[12, 8]} align="middle">
+              <Col xs={24} sm={12} md={8}>
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                  Tìm theo từ khóa liên quan
+                </Text>
+                <Input
+                  prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+                  placeholder="Nhập tên từ khóa..."
+                  allowClear value={keyword}
+                  onChange={e => { setKeyword(e.target.value); setPage(1) }}
+                  style={{ width: '100%' }}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={10}>
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                  Khoảng ngày tạo
+                </Text>
+                <RangePicker
+                  value={dateRange}
+                  presets={datePresets}
+                  format="DD/MM/YYYY"
+                  onChange={val => { setDateRange(val as [Dayjs, Dayjs] | null); setPage(1) }}
+                  style={{ width: '100%' }}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={6} style={{ display: 'flex', alignItems: 'flex-end', paddingTop: 20 }}>
+                <Button size="small" icon={<CloseOutlined />} onClick={resetAll}>
+                  Xóa tất cả bộ lọc
+                </Button>
+              </Col>
+            </Row>
+          </>
+        )}
+
+        <ActiveFilters filters={activeFilters} onRemove={removeFilter} />
+      </Card>
+
+      {/* Table */}
+      <Card
+        styles={{ body: { padding: 0 } }}
+        style={{ borderRadius: 8 }}
+        title={
+          <Space>
+            <Text strong>Danh sách bài viết SEO</Text>
+            <Tag color="blue">{data?.total ?? 0} bài</Tag>
+            {status && <Tag color={ARTICLE_STATUS_COLOR[status === '3' ? 'Đã đăng' : status === '2' ? 'Chờ duyệt' : status === '1' ? 'Đang làm' : 'Nháp'] ?? 'default'}>
+              {status === '3' ? 'Đã đăng' : status === '2' ? 'Chờ duyệt' : status === '1' ? 'Đang làm' : 'Nháp'}
+            </Tag>}
+          </Space>
+        }
+      >
+        <Table
+          rowKey="id" columns={columns} dataSource={items}
+          loading={isLoading} size="small" scroll={{ x: 700 }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không tìm thấy bài viết nào phù hợp" /> }}
+          pagination={{
+            current: page, pageSize, total: data?.total ?? 0,
+            showSizeChanger: true, showTotal: t => `${t} bài viết`,
+            onChange: (p, ps) => { setPage(p); setPageSize(ps) },
+          }}
+        />
+      </Card>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MAIN PAGE
+// ─────────────────────────────────────────────────────────────────────────────
+export default function PortalSeoPage() {
+  const location = useLocation()
+  const isArticles = location.pathname.endsWith('/articles')
+  const tab = isArticles ? 'articles' : 'keywords'
+
+  const { data: reportData, isLoading: isReportLoading } = useQuery({
+    queryKey: ['portal-seo-report'],
+    queryFn:  () => api.get('/portal/seo/report').then(r => r.data),
+    staleTime: 60_000,
+  })
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <PageHeader
+        title={tab === 'keywords' ? 'Báo cáo từ khóa SEO' : 'Báo cáo bài viết SEO'}
+        breadcrumbs={[
+          { title: 'Portal' },
+          { title: 'SEO' },
+          { title: tab === 'keywords' ? 'Từ khóa' : 'Bài viết' },
+        ]}
+      />
+      {tab === 'keywords'
+        ? <KeywordsTab reportData={reportData} isReportLoading={isReportLoading} />
+        : <ArticlesTab reportData={reportData} isReportLoading={isReportLoading} />
+      }
+    </div>
+  )
+}

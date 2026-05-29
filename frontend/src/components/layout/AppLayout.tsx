@@ -66,13 +66,16 @@ const TOP_MODULES: TopModule[] = [
 ]
 
 const PORTAL_TOP_MODULES: TopModule[] = [
-  { key: '/portal/dashboard',  icon: <DashboardOutlined />,       label: 'Tổng quan' },
-  { key: '/portal/projects',   icon: <ProjectOutlined />,         label: 'Dự án' },
-  { key: '/portal/contracts',  icon: <FileProtectOutlined />,     label: 'Hợp đồng' },
   { key: '/portal/tickets',    icon: <CustomerServiceOutlined />, label: 'Hỗ trợ' },
+  { key: 'portal-seo',         icon: <SearchOutlined />,          label: 'SEO', defaultPath: '/portal/seo/keywords' },
+  { key: '/portal/lead',       icon: <BarChartOutlined />,        label: 'Traffic' },
 ]
 
 const SUB_MENUS: Record<string, SubItem[]> = {
+  'portal-seo': [
+    { key: '/portal/seo/keywords', icon: <SearchOutlined />,   label: 'Từ khóa' },
+    { key: '/portal/seo/articles', icon: <FileTextOutlined />, label: 'Bài viết' },
+  ],
   crm: [
     { key: '/customers',  icon: <TeamOutlined />,        label: 'Khách hàng' },
     { key: '/contracts',  icon: <FileProtectOutlined />, label: 'Hợp đồng' },
@@ -99,7 +102,9 @@ function getActiveModule(pathname: string, isPortal: boolean): string {
   if (isPortal) {
     if (pathname.startsWith('/portal/projects')) return '/portal/projects'
     if (pathname.startsWith('/portal/tickets'))  return '/portal/tickets'
-    return '/portal/dashboard'
+    if (pathname.startsWith('/portal/seo'))       return 'portal-seo'
+    if (pathname.startsWith('/portal/lead'))      return '/portal/lead'
+    return 'portal-seo'
   }
   if (pathname.startsWith('/seo'))        return 'seo'
   if (pathname.startsWith('/customers'))  return 'crm'

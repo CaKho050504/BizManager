@@ -118,7 +118,7 @@ export default function ContractPage() {
 
   // ── Summary stats ──────────────────────────────────────────────────────────
 
-  const activeContracts = data?.items.filter(c => c.status === 'Active') ?? []
+  const activeContracts = (data?.items ?? []).filter(c => c.status === 'Active')
   const totalActiveValue = activeContracts.reduce((sum, c) => sum + (c.totalValue ?? c.value ?? 0), 0)
   const expiringSoon = activeContracts.filter(c => isExpiringSoon(c.endDate)).length
 
@@ -215,7 +215,7 @@ export default function ContractPage() {
   // ── Mobile card ────────────────────────────────────────────────────────────
 
   function renderMobileCard(r: Contract) {
-    const cfg = STATUS_CONFIG[r.status]
+    const cfg = STATUS_CONFIG[r.status] ?? { label: r.status, color: 'default' }
     return (
       <Card key={r.id} size="small" style={{ marginBottom: 10 }}
         styles={{ body: { padding: '12px 14px' } }}>
@@ -624,8 +624,8 @@ export default function ContractPage() {
             <FileTextOutlined style={{ color: '#1677ff' }} />
             <span>{viewing?.code}</span>
             {viewing && (
-              <Tag color={STATUS_CONFIG[viewing.status].color}>
-                {STATUS_CONFIG[viewing.status].label}
+              <Tag color={STATUS_CONFIG[viewing.status]?.color ?? 'default'}>
+                {STATUS_CONFIG[viewing.status]?.label ?? viewing.status}
               </Tag>
             )}
           </Space>

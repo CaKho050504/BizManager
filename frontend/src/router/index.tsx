@@ -16,10 +16,9 @@ import FollowUpPage from '../features/followup/FollowUpPage'
 import ProjectListPage from '../features/project/ProjectListPage'
 import ProjectBoardPage from '../features/project/ProjectBoardPage'
 import TicketListPage from '../features/ticket/TicketListPage'
-import PortalDashboardPage from '../features/portal/PortalDashboardPage'
-import PortalProjectListPage from '../features/portal/PortalProjectListPage'
 import PortalTicketListPage from '../features/portal/PortalTicketListPage'
-import PortalContractListPage from '../features/portal/PortalContractListPage'
+import PortalSeoPage from '../features/portal/PortalSeoPage'
+import PortalLeadPage from '../features/portal/PortalLeadPage'
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -29,7 +28,7 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
 function DashboardRedirect() {
   const user = useAuthStore((s) => s.user)
   if (user?.customerId) {
-    return <Navigate to="/portal/dashboard" replace />
+    return <Navigate to="/portal/seo/keywords" replace />
   }
   return <Navigate to="/dashboard" replace />
 }
@@ -60,10 +59,10 @@ export const router = createBrowserRouter([
       { path: 'admin/tickets', element: <TicketListPage /> },
 
       // Cổng thông tin khách hàng (Customer Portal)
-      { path: 'portal/dashboard', element: <PortalDashboardPage /> },
-      { path: 'portal/projects', element: <PortalProjectListPage /> },
-      { path: 'portal/tickets', element: <PortalTicketListPage /> },
-      { path: 'portal/contracts', element: <PortalContractListPage /> },
+      { path: 'portal/tickets',         element: <PortalTicketListPage /> },
+      { path: 'portal/seo/keywords',    element: <PortalSeoPage /> },
+      { path: 'portal/seo/articles',    element: <PortalSeoPage /> },
+      { path: 'portal/lead',            element: <PortalLeadPage /> },
     ],
   },
 ])

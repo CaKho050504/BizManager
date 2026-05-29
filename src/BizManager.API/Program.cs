@@ -8,6 +8,7 @@ using BizManager.Infrastructure.Services;
 using BizManager.Infrastructure.Services.AI;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using QuestPDF.Infrastructure;
@@ -99,5 +100,9 @@ if (app.Environment.IsDevelopment())
 QuestPDF.Settings.License = LicenseType.Community;
 
 app.MapControllers();
-Console.WriteLine("[Startup] App is ready at http://localhost:5013");
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var addresses = app.Urls.Count > 0 ? string.Join(", ", app.Urls) : "configured URL";
+    Console.WriteLine($"[Startup] App is ready at {addresses}");
+});
 app.Run();

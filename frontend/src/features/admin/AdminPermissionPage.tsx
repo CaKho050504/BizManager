@@ -57,6 +57,17 @@ function avatarColor(name: string) {
   return `hsl(${hue},60%,48%)`
 }
 
+function fixVietnamese(str?: string | null): string {
+  if (!str) return ''
+  try {
+    const bytes = Uint8Array.from(str.split('').map(c => c.charCodeAt(0)))
+    const decoded = new TextDecoder('utf-8').decode(bytes)
+    return decoded.includes('�') ? str : decoded
+  } catch {
+    return str
+  }
+}
+
 // ── Main Component ────────────────────────────────────────────────────────────
 
 export default function AdminPermissionPage() {
@@ -205,7 +216,7 @@ export default function AdminPermissionPage() {
   function openEditUser(user: UserItem) {
     setEditingUser(user); setUserIsPortal(!!user.customerId)
     userForm.setFieldsValue({
-      email: user.email, fullName: user.fullName, phone: user.phone,
+      email: user.email, fullName: fixVietnamese(user.fullName), phone: user.phone,
       department: user.department, position: user.position,
       roleId: user.roleId, status: user.status,
       customerId: user.customerId ?? undefined,
@@ -250,10 +261,10 @@ export default function AdminPermissionPage() {
       render: (_, u) => (
         <Space>
           <Avatar size={32} style={{ background: avatarColor(u.fullName), flexShrink: 0 }}>
-            {u.fullName.charAt(0).toUpperCase()}
+            {fixVietnamese(u.fullName).charAt(0).toUpperCase()}
           </Avatar>
           <div>
-            <Text strong style={{ display: 'block' }}>{u.fullName}</Text>
+            <Text strong style={{ display: 'block' }}>{fixVietnamese(u.fullName)}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>{u.username} · {u.email}</Text>
           </div>
         </Space>
@@ -303,10 +314,10 @@ export default function AdminPermissionPage() {
       render: (_, u) => (
         <Space>
           <Avatar size={32} style={{ background: avatarColor(u.fullName), flexShrink: 0 }}>
-            {u.fullName.charAt(0).toUpperCase()}
+            {fixVietnamese(u.fullName).charAt(0).toUpperCase()}
           </Avatar>
           <div>
-            <Text strong style={{ display: 'block' }}>{u.fullName}</Text>
+            <Text strong style={{ display: 'block' }}>{fixVietnamese(u.fullName)}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>{u.username} · {u.email}</Text>
           </div>
         </Space>
@@ -407,6 +418,19 @@ export default function AdminPermissionPage() {
               onClick={() => { refetchStaff(); refetchPortal(); queryClient.invalidateQueries({ queryKey: ['admin-roles'] }) }}>
               Làm mới
             </Button>
+            <Tooltip title="Fix lỗi font tiếng Việt trong dữ liệu khách hàng (chạy 1 lần)">
+              <Button icon={<SafetyOutlined />}
+                onClick={() => Modal.confirm({
+                  title: 'Fix encoding dữ liệu khách hàng?',
+                  content: 'Thao tác này sẽ sửa lỗi font tiếng Việt trong database. Không thể hoàn tác. Tiếp tục?',
+                  okText: 'Fix ngay', cancelText: 'Hủy',
+                  onOk: () => api.post('/admin/fix-customer-encoding')
+                    .then((r: any) => message.success(r.data.message))
+                    .catch(() => message.error('Lỗi khi fix encoding')),
+                })}>
+                Fix Font DB
+              </Button>
+            </Tooltip>
             {activeTab === 'staff' && (
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreateUser(false)}>Thêm nhân viên</Button>
             )}
@@ -567,7 +591,7 @@ export default function AdminPermissionPage() {
             <Avatar style={{ background: userIsPortal ? '#52c41a' : '#1677ff' }}
               icon={userIsPortal ? <CustomerServiceOutlined /> : <UserOutlined />} size={28} />
             {editingUser
-              ? `Sửa tài khoản — ${editingUser.fullName}`
+              ? `Sửa tài khoản — ${fixVietnamese(editingUser.fullName)}`
               : userIsPortal ? 'Thêm tài khoản Khách hàng Portal' : 'Thêm nhân viên nội bộ'}
           </Space>
         }
@@ -608,10 +632,43 @@ export default function AdminPermissionPage() {
             </>
           )}
           {editingUser && (
-            <Form.Item label="Đổi mật khẩu" name="password"
-              tooltip="Bỏ trống nếu không muốn thay đổi mật khẩu hiện tại">
-              <Input.Password placeholder="Nhập mật khẩu mới (bỏ trống = giữ nguyên)" />
-            </Form.Item>
+            <Row gutter={16}>
+              {editingUser.customerId && (
+                <Col span={12}>
+                  <Form.Item
+                    label="Mật khẩu cũ"
+                    name="oldPassword"
+                    tooltip="Bắt buộc nhập khi muốn đổi mật khẩu"
+                    dependencies={['password']}
+                    rules={[
+                      ({ getFieldValue }) => ({
+                        validator(_, value) {
+                          if (!getFieldValue('password') || value) return Promise.resolve()
+                          return Promise.reject(new Error('Vui lòng nhập mật khẩu cũ để xác nhận'))
+                        },
+                      }),
+                    ]}
+                  >
+                    <Input.Password placeholder="Nhập mật khẩu hiện tại" />
+                  </Form.Item>
+                </Col>
+              )}
+              <Col span={editingUser.customerId ? 12 : 24}>
+                <Form.Item
+                  label="Mật khẩu mới"
+                  name="password"
+                  tooltip="Bỏ trống nếu không muốn thay đổi mật khẩu"
+                  rules={[{
+                    validator(_, value) {
+                      if (!value || value.length >= 6) return Promise.resolve()
+                      return Promise.reject(new Error('Mật khẩu tối thiểu 6 ký tự'))
+                    },
+                  }]}
+                >
+                  <Input.Password placeholder="Nhập mật khẩu mới (bỏ trống = giữ nguyên)" />
+                </Form.Item>
+              </Col>
+            </Row>
           )}
 
           {/* Thông tin cá nhân */}
@@ -666,7 +723,7 @@ export default function AdminPermissionPage() {
                 <Select
                   allowClear showSearch optionFilterProp="label"
                   placeholder="Chọn khách hàng (nếu là tài khoản portal)..."
-                  options={customers.map(c => ({ value: c.id, label: `${c.name} (${c.code})` }))}
+                  options={customers.map(c => ({ value: c.id, label: `${fixVietnamese(c.name)} (${c.code})` }))}
                 />
               </Form.Item>
             </Col>
