@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import {
   Layout, Menu, Avatar, Dropdown, Badge,
   Typography, Space, theme, Grid, Drawer,
-  Popover, Button, List, Empty, Tag, Tooltip,
+  Popover, Button, Empty, Tooltip,
 } from 'antd'
 import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,

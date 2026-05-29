@@ -563,7 +563,7 @@ export default function CustomerListPage() {
             </Col>
           </Row>
 
-          <Divider orientation="left" plain style={{ fontSize: 12, color: '#8c8c8c', margin: '4px 0 12px' }}>Thông tin liên lạc</Divider>
+          <Divider orientationMargin={0} plain style={{ fontSize: 12, color: '#8c8c8c', margin: '4px 0 12px' }}>Thông tin liên lạc</Divider>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item label="Điện thoại chính" name="phone">
@@ -589,7 +589,7 @@ export default function CustomerListPage() {
             </Col>
           </Row>
 
-          <Divider orientation="left" plain style={{ fontSize: 12, color: '#8c8c8c', margin: '4px 0 12px' }}>Thông tin doanh nghiệp</Divider>
+          <Divider orientationMargin={0} plain style={{ fontSize: 12, color: '#8c8c8c', margin: '4px 0 12px' }}>Thông tin doanh nghiệp</Divider>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item label="Mã số thuế" name="taxCode">
@@ -615,7 +615,7 @@ export default function CustomerListPage() {
             </Col>
           </Row>
 
-          <Divider orientation="left" plain style={{ fontSize: 12, color: '#8c8c8c', margin: '4px 0 12px' }}>Người liên hệ</Divider>
+          <Divider orientationMargin={0} plain style={{ fontSize: 12, color: '#8c8c8c', margin: '4px 0 12px' }}>Người liên hệ</Divider>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item label="Tên người liên hệ" name="contactName">
