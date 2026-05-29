@@ -262,62 +262,113 @@ export default function AppLayout() {
     return { key: m.key, icon: m.icon, label: m.label }
   })
 
+  const typeConfig: Record<string, { color: string; bg: string }> = {
+    contract_expired: { color: '#ff4d4f', bg: '#fff1f0' },
+    warning:          { color: '#fa8c16', bg: '#fff7e6' },
+    project_overdue:  { color: '#fa8c16', bg: '#fff7e6' },
+    new_customer:     { color: '#1677ff', bg: '#e6f4ff' },
+    new_contract:     { color: '#52c41a', bg: '#f6ffed' },
+    info:             { color: '#1677ff', bg: '#e6f4ff' },
+  }
+
+  function fmtRelative(dateStr: string) {
+    const diff = Date.now() - new Date(dateStr).getTime()
+    const m = Math.floor(diff / 60000)
+    if (m < 1)  return 'Vừa xong'
+    if (m < 60) return `${m} phút trước`
+    const h = Math.floor(m / 60)
+    if (h < 24) return `${h} giờ trước`
+    const d = Math.floor(h / 24)
+    if (d < 7)  return `${d} ngày trước`
+    return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short' }).format(new Date(dateStr))
+  }
+
   const notificationContent = (
-    <div style={{ width: isMobile ? 300 : 360 }}>
-      <div style={{
-        display: 'flex', alignItems: 'center',
-        justifyContent: 'space-between', marginBottom: 8,
-      }}>
-        <Text strong>Thông báo</Text>
-        <Space size={8}>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {notifications?.unread ?? 0} chưa đọc
-          </Text>
-          <Button size="small" type="link"
-            disabled={!notifications?.unread}
-            onClick={() => markAllReadMutation.mutate()}>
-            Đọc tất cả
-          </Button>
+    <div style={{ width: isMobile ? 300 : 380 }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+        <Space size={6}>
+          <Text strong style={{ fontSize: 14 }}>Thông báo</Text>
+          {(notifications?.unread ?? 0) > 0 && (
+            <Badge count={notifications?.unread} style={{ backgroundColor: '#ff4d4f' }} />
+          )}
         </Space>
+        <Button size="small" type="link" style={{ padding: 0, fontSize: 12 }}
+          disabled={!notifications?.unread}
+          onClick={() => markAllReadMutation.mutate()}>
+          Đọc tất cả
+        </Button>
       </div>
 
+      {/* List */}
       {notifications?.items?.length ? (
-        <List
-          dataSource={notifications.items}
-          renderItem={item => (
-            <List.Item
-              style={{ padding: '10px 0', cursor: 'pointer', opacity: item.isRead ? 0.72 : 1 }}
-              actions={[
-                <Button key="delete" type="text" size="small" danger icon={<DeleteOutlined />}
-                  onClick={e => { e.stopPropagation(); deleteNotificationMutation.mutate(item.id) }}
-                />,
-              ]}
-              onClick={() => handleNotificationClick(item)}
-            >
-              <List.Item.Meta
-                title={
-                  <Space size={6}>
-                    {!item.isRead && <Badge status="processing" />}
-                    <span>{item.title}</span>
-                    <Tag color={item.type === 'Warning' ? 'orange' : item.type === 'Success' ? 'green' : 'blue'}>
-                      {item.type}
-                    </Tag>
-                  </Space>
-                }
-                description={
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <Text type="secondary" style={{ fontSize: 12 }}>{item.content}</Text>
-                    <Text type="secondary" style={{ fontSize: 11 }}>
-                      {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(item.createdAt))}
-                    </Text>
+        <div style={{ maxHeight: 420, overflowY: 'auto', margin: '0 -12px' }}>
+          {notifications.items.map(item => {
+            const cfg = typeConfig[item.type] ?? typeConfig.info
+            return (
+              <div key={item.id}
+                style={{
+                  display: 'flex', gap: 10, padding: '10px 12px',
+                  cursor: 'pointer', position: 'relative',
+                  background: item.isRead ? 'transparent' : '#fafafa',
+                  borderBottom: '1px solid #f0f0f0',
+                  transition: 'background 0.15s',
+                }}
+                onClick={() => handleNotificationClick(item)}
+              >
+                {/* Dot chưa đọc */}
+                {!item.isRead && (
+                  <div style={{
+                    position: 'absolute', left: 4, top: '50%', transform: 'translateY(-50%)',
+                    width: 6, height: 6, borderRadius: '50%', background: '#1677ff',
+                  }} />
+                )}
+
+                {/* Icon */}
+                <div style={{
+                  width: 36, height: 36, borderRadius: 10, flexShrink: 0,
+                  background: cfg.bg,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: 16,
+                }}>
+                  {item.type === 'contract_expired' ? '🔴'
+                    : item.type === 'warning' || item.type === 'project_overdue' ? '⚠️'
+                    : item.type === 'new_customer' ? '👤'
+                    : item.type === 'new_contract' ? '📄'
+                    : '🔔'}
+                </div>
+
+                {/* Nội dung */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    fontWeight: item.isRead ? 400 : 600,
+                    fontSize: 13, color: '#0f172a',
+                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  }}>
+                    {item.title}
                   </div>
-                }
-              />
-            </List.Item>
-          )}
-        />
+                  <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2, lineHeight: 1.4 }}>
+                    {item.content}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 3 }}>
+                    {fmtRelative(item.createdAt)}
+                  </div>
+                </div>
+
+                {/* Nút dismiss */}
+                <Button type="text" size="small" danger icon={<DeleteOutlined />}
+                  style={{ flexShrink: 0, opacity: 0.6 }}
+                  onClick={e => { e.stopPropagation(); deleteNotificationMutation.mutate(item.id) }}
+                />
+              </div>
+            )
+          })}
+        </div>
       ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có thông báo" />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={<Text type="secondary" style={{ fontSize: 13 }}>Không có thông báo mới</Text>}
+          style={{ padding: '24px 0' }}
+        />
       )}
     </div>
   )

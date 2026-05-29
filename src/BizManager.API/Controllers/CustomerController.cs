@@ -1,5 +1,3 @@
-using BizManager.Domain.Entities;
-using BizManager.Infrastructure.Data;
 using BizManager.Infrastructure.Data.Legacy;
 using BizManager.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
@@ -12,19 +10,28 @@ namespace BizManager.API.Controllers;
 [Route("api/customers")]
 [Authorize]
 [RequirePermission("customer.view")]
-public class CustomerController(AppDbContext db, LegacyDbContext legacy) : ControllerBase
+public class CustomerController(LegacyDbContext legacy) : ControllerBase
 {
-    // ── Status helpers ─────────────────────────────────────────────────────────
-    // AppClean Status int: 1=Active, 0=Inactive, 2=Potential (best-guess mapping)
-    private static string MapCustomerStatus(int status) => status switch
+    // TCustomer.Status: 0=Lost, 1=Active, 2=Potential, 3=Inactive
+    private static int ParseStatus(string? s) => s?.Trim() switch
     {
-        1 => "Active",
-        2 => "Potential",
-        3 => "Inactive",
-        _ => "Potential",
+        "Active"    => 1,
+        "Potential" => 2,
+        "Inactive"  => 3,
+        "Lost"      => 0,
+        _           => -1,
     };
 
-    // ── GET: Lấy danh sách khách hàng có phân trang & bộ lọc ──────────────────
+    private static string MapStatus(int s) => s switch
+    {
+        1  => "Active",
+        2  => "Potential",
+        3  => "Inactive",
+        0  => "Lost",
+        _  => "Potential",
+    };
+
+    // ── GET: Danh sách khách hàng ─────────────────────────────────────────────
     [HttpGet]
     public async Task<IActionResult> GetList(
         [FromQuery] string? search,
@@ -40,123 +47,160 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
             var s = search.Trim();
             q = q.Where(c =>
                 c.CustomerName.Contains(s) ||
-                (c.CustomerCode != null && c.CustomerCode.Contains(s)) ||
-                (c.Phone != null && c.Phone.Contains(s)) ||
-                (c.Email != null && c.Email.Contains(s)));
+                (c.CustomerCode  != null && c.CustomerCode.Contains(s)) ||
+                (c.Phone         != null && c.Phone.Contains(s)) ||
+                (c.Email         != null && c.Email.Contains(s)));
         }
 
-        if (!string.IsNullOrWhiteSpace(status) && int.TryParse(status, out var statusInt))
-            q = q.Where(c => c.Status == statusInt);
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var si = ParseStatus(status);
+            if (si >= 0) q = q.Where(c => c.Status == si);
+        }
 
         if (!string.IsNullOrWhiteSpace(source))
             q = q.Where(c => c.CustomerSource == source.Trim());
 
         var total = await q.CountAsync();
-        var items = await q
+        var rows  = await q
             .OrderByDescending(c => c.RegDate)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(c => new
             {
-                id           = c.CustomerID,
-                code         = c.CustomerCode,
-                name         = c.CustomerName,
-                phone        = c.Phone,
-                email        = c.Email,
-                address      = c.Address1,
-                taxCode      = c.TaxCode,
-                representative = c.Nguoi_Dai_Dien,
-                source       = c.CustomerSource,
-                note         = c.Note,
-                regDate      = c.RegDate,
-                statusInt    = c.Status,
-                loginUsername = c.Login_UserName,
+                c.CustomerID, c.CustomerCode, c.CustomerName,
+                c.Phone, c.Tel, c.Email, c.Address1,
+                c.TaxCode, c.Nguoi_Dai_Dien,
+                c.ContactName, c.ContactEmail, c.ContactPhone,
+                c.CustomerSource, c.Note, c.RegDate,
+                c.Status, c.Login_UserName, c.Nganh_Nghe, c.KH_Cong_Ty,
             })
             .ToListAsync();
 
-        var mapped = items.Select(c => new
+        var items = rows.Select(c => new
         {
-            c.id, c.code, c.name, c.phone, c.email, c.address, c.taxCode,
-            c.representative, c.source, c.note, c.regDate, c.loginUsername,
-            status = MapCustomerStatus(c.statusInt),
+            id             = c.CustomerID,
+            code           = c.CustomerCode,
+            name           = c.CustomerName,
+            phone          = c.Phone,
+            phone2         = c.Tel,
+            email          = c.Email,
+            address        = c.Address1,
+            taxCode        = c.TaxCode,
+            representative = c.Nguoi_Dai_Dien,
+            contactName    = c.ContactName,
+            contactEmail   = c.ContactEmail,
+            contactPhone   = c.ContactPhone,
+            source         = c.CustomerSource,
+            note           = c.Note,
+            industry       = c.Nganh_Nghe,
+            isCompany      = c.KH_Cong_Ty,
+            regDate        = c.RegDate,
+            loginUsername  = c.Login_UserName,
+            status         = MapStatus(c.Status),
         });
 
-        return Ok(new { total, page, pageSize, items = mapped });
+        return Ok(new { total, page, pageSize, items });
     }
 
-    // ── GET: Lấy chi tiết khách hàng ──────────────────────────────────────────
+    // ── GET: Chi tiết khách hàng ──────────────────────────────────────────────
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetById(long id)
     {
         var c = await legacy.TCustomers.AsNoTracking()
             .FirstOrDefaultAsync(x => x.CustomerID == id);
-
         if (c == null) return NotFound();
 
         return Ok(new
         {
-            id           = c.CustomerID,
-            code         = c.CustomerCode,
-            name         = c.CustomerName,
-            phone        = c.Phone,
-            phone2       = c.Tel,
-            email        = c.Email,
-            address      = c.Address1,
-            taxCode      = c.TaxCode,
+            id             = c.CustomerID,
+            code           = c.CustomerCode,
+            name           = c.CustomerName,
+            phone          = c.Phone,
+            phone2         = c.Tel,
+            email          = c.Email,
+            address        = c.Address1,
+            taxCode        = c.TaxCode,
             representative = c.Nguoi_Dai_Dien,
-            contactName  = c.ContactName,
-            contactEmail = c.ContactEmail,
-            contactPhone = c.ContactPhone,
-            source       = c.CustomerSource,
-            note         = c.Note,
-            regDate      = c.RegDate,
-            status       = MapCustomerStatus(c.Status),
+            contactName    = c.ContactName,
+            contactEmail   = c.ContactEmail,
+            contactPhone   = c.ContactPhone,
+            source         = c.CustomerSource,
+            note           = c.Note,
+            industry       = c.Nganh_Nghe,
+            isCompany      = c.KH_Cong_Ty,
+            regDate        = c.RegDate,
+            status         = MapStatus(c.Status),
+            contacts       = Array.Empty<object>(),
+            activities     = Array.Empty<object>(),
         });
     }
 
-    // ── POST: Tạo mới khách hàng ──────────────────────────────────────────────
+    // ── POST: Tạo mới ─────────────────────────────────────────────────────────
     [HttpPost]
     [RequirePermission("customer.create")]
-    public async Task<IActionResult> Create([FromBody] LegacyCustomerUpsertDto dto)
+    public async Task<IActionResult> Create([FromBody] CustomerUpsertDto dto)
     {
         var code = string.IsNullOrWhiteSpace(dto.Code)
             ? $"KH-{DateTime.UtcNow:yyyyMMddHHmmss}"
             : dto.Code.Trim().ToUpper();
 
-        var codeExists = await legacy.TCustomers.AnyAsync(c => c.CustomerCode == code);
-        if (codeExists)
+        if (await legacy.TCustomers.AnyAsync(c => c.CustomerCode == code))
             return BadRequest(new { message = $"Mã khách hàng '{code}' đã tồn tại." });
 
-        var customer = new BizManager.Infrastructure.Data.Legacy.TCustomer
+        var si = ParseStatus(dto.Status);
+        if (si < 0) si = 2; // default: Potential
+
+        var customer = new TCustomer
         {
-            CustomerCode    = code,
-            CustomerName    = dto.Name.Trim(),
-            Phone           = dto.Phone?.Trim(),
-            Tel             = dto.Phone2?.Trim(),
-            Email           = dto.Email?.Trim(),
-            Address1        = dto.Address?.Trim(),
-            TaxCode         = dto.TaxCode?.Trim(),
-            Nguoi_Dai_Dien  = dto.Representative?.Trim(),
-            CustomerSource  = dto.Source?.Trim(),
-            Note            = dto.Note?.Trim(),
-            Status          = dto.StatusInt,
-            RegDate         = DateTime.UtcNow,
+            CustomerCode   = code,
+            CustomerName   = dto.Name.Trim(),
+            Phone          = dto.Phone?.Trim(),
+            Tel            = dto.Phone2?.Trim(),
+            Email          = dto.Email?.Trim(),
+            Address1       = dto.Address?.Trim(),
+            TaxCode        = dto.TaxCode?.Trim(),
+            Nguoi_Dai_Dien = dto.Representative?.Trim(),
+            ContactName    = dto.ContactName?.Trim(),
+            ContactEmail   = dto.ContactEmail?.Trim(),
+            ContactPhone   = dto.ContactPhone?.Trim(),
+            CustomerSource   = dto.Source?.Trim(),
+            Note             = dto.Note?.Trim(),
+            Nganh_Nghe       = dto.Industry?.Trim(),
+            Status           = si,
+            RegDate          = DateTime.UtcNow,
+            KH_Cong_Ty       = dto.IsCompany,
+            RegionID         = 0,
+            Staff_ID         = 0,
+            Tiem_Nang_ID     = 0,
+            Total_Contract   = 0,
+            Total_Payment    = 0,
         };
 
-        legacy.TCustomers.Add(customer);
-        await legacy.SaveChangesAsync();
+        try
+        {
+            legacy.TCustomers.Add(customer);
+            await legacy.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { message = $"Không thể lưu khách hàng: {ex.InnerException?.Message ?? ex.Message}" });
+        }
 
         return CreatedAtAction(nameof(GetById), new { id = customer.CustomerID },
             new { id = customer.CustomerID, code = customer.CustomerCode });
     }
 
-    // ── PUT: Cập nhật khách hàng ──────────────────────────────────────────────
+    // ── PUT: Cập nhật ─────────────────────────────────────────────────────────
     [HttpPut("{id:long}")]
     [RequirePermission("customer.edit")]
-    public async Task<IActionResult> Update(long id, [FromBody] LegacyCustomerUpsertDto dto)
+    public async Task<IActionResult> Update(long id, [FromBody] CustomerUpsertDto dto)
     {
         var customer = await legacy.TCustomers.FindAsync(id);
         if (customer == null) return NotFound();
+
+        var si = ParseStatus(dto.Status);
+        if (si < 0) si = customer.Status;
 
         customer.CustomerName   = dto.Name.Trim();
         customer.Phone          = dto.Phone?.Trim();
@@ -165,15 +209,40 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
         customer.Address1       = dto.Address?.Trim();
         customer.TaxCode        = dto.TaxCode?.Trim();
         customer.Nguoi_Dai_Dien = dto.Representative?.Trim();
+        customer.ContactName    = dto.ContactName?.Trim();
+        customer.ContactEmail   = dto.ContactEmail?.Trim();
+        customer.ContactPhone   = dto.ContactPhone?.Trim();
         customer.CustomerSource = dto.Source?.Trim();
         customer.Note           = dto.Note?.Trim();
-        customer.Status         = dto.StatusInt;
+        customer.Nganh_Nghe     = dto.Industry?.Trim();
+        customer.KH_Cong_Ty     = dto.IsCompany;
+        customer.Status         = si;
 
-        await legacy.SaveChangesAsync();
+        try { await legacy.SaveChangesAsync(); }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { message = $"Không thể cập nhật khách hàng: {ex.InnerException?.Message ?? ex.Message}" });
+        }
         return NoContent();
     }
 
-    // ── DELETE: Xóa khách hàng ────────────────────────────────────────────────
+    // ── PATCH: Cập nhật trạng thái ────────────────────────────────────────────
+    [HttpPatch("{id:long}/status")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> UpdateStatus(long id, [FromBody] CustomerStatusDto dto)
+    {
+        var customer = await legacy.TCustomers.FindAsync(id);
+        if (customer == null) return NotFound();
+
+        var si = ParseStatus(dto.Status);
+        if (si < 0) return BadRequest(new { message = "Trạng thái không hợp lệ." });
+
+        customer.Status = si;
+        await legacy.SaveChangesAsync();
+        return Ok(new { id = customer.CustomerID, status = MapStatus(customer.Status) });
+    }
+
+    // ── DELETE: Xóa ──────────────────────────────────────────────────────────
     [HttpDelete("{id:long}")]
     [RequirePermission("customer.delete")]
     public async Task<IActionResult> Delete(long id)
@@ -186,77 +255,32 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
         return NoContent();
     }
 
-    // ── Follow-ups (still use AppDbContext — BizManager-owned activities) ──────
+    // ── POST: Ghi nhận hoạt động (stub — AppClean không có bảng activity) ──────
+    [HttpPost("{id:long}/activities")]
+    [RequirePermission("customer.edit")]
+    public IActionResult AddActivity(long id)
+        => Ok(new { message = "Tính năng ghi nhận hoạt động đang được phát triển." });
 
+    // ── Follow-ups (stub — AppClean không có bảng CustomerActivities) ─────────
     [HttpGet("/api/follow-ups")]
     [RequirePermission("customer.view")]
-    public async Task<IActionResult> GetFollowUps(
-        [FromQuery] string? filter,
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
-    {
-        var now        = DateTime.UtcNow;
-        var todayStart = now.Date;
-        var todayEnd   = todayStart.AddDays(1);
-        var weekEnd    = todayStart.AddDays(7);
+    public IActionResult GetFollowUps([FromQuery] string? filter, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        => Ok(new { total = 0, page, pageSize, items = Array.Empty<object>(), overdueCount = 0, todayCount = 0, weekCount = 0 });
 
-        var q = db.CustomerActivities
-            .Include(a => a.Customer)
-            .Where(a => a.NextFollowUpDate.HasValue);
+    [HttpDelete("/api/follow-ups/{activityId:guid}/dismiss")]
+    [RequirePermission("customer.edit")]
+    public IActionResult DismissFollowUp(Guid activityId)
+        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "AppClean không có bảng lịch sử hoạt động." });
 
-        q = filter switch
-        {
-            "today"   => q.Where(a => a.NextFollowUpDate >= todayStart && a.NextFollowUpDate < todayEnd),
-            "overdue" => q.Where(a => a.NextFollowUpDate < todayStart),
-            "week"    => q.Where(a => a.NextFollowUpDate >= todayStart && a.NextFollowUpDate < weekEnd),
-            _         => q,
-        };
-
-        var total = await q.CountAsync();
-        var items = await q
-            .OrderBy(a => a.NextFollowUpDate)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(a => new
-            {
-                a.Id,
-                a.ActivityType,
-                a.Subject,
-                a.Content,
-                a.Outcome,
-                a.ActivityDate,
-                a.NextFollowUpDate,
-                customerId   = a.CustomerId,
-                customerCode = a.Customer.Code,
-                customerName = a.Customer.Name,
-            })
-            .ToListAsync();
-
-        var overdueCount = await db.CustomerActivities
-            .CountAsync(a => a.NextFollowUpDate.HasValue && a.NextFollowUpDate < todayStart);
-        var todayCount = await db.CustomerActivities
-            .CountAsync(a => a.NextFollowUpDate.HasValue
-                && a.NextFollowUpDate >= todayStart && a.NextFollowUpDate < todayEnd);
-
-        return Ok(new { total, page, pageSize, items, overdueCount, todayCount });
-    }
-
-    // ── Tài khoản khách hàng ──────────────────────────────────────────────────
-
+    // ── Tài khoản khách hàng (portal login) ──────────────────────────────────
     [HttpGet("{id:long}/account")]
     [RequirePermission("customer.view")]
     public async Task<IActionResult> GetAccount(long id)
     {
-        var customer = await legacy.TCustomers.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.CustomerID == id);
-        if (customer == null) return NotFound();
-
-        return Ok(new
-        {
-            hasAccount = !string.IsNullOrWhiteSpace(customer.Login_UserName),
-            username = customer.Login_UserName,
-            customerName = customer.CustomerName,
-        });
+        var c = await legacy.TCustomers.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.CustomerID == id);
+        if (c == null) return NotFound();
+        return Ok(new { hasAccount = !string.IsNullOrWhiteSpace(c.Login_UserName), username = c.Login_UserName, customerName = c.CustomerName });
     }
 
     [HttpPost("{id:long}/account")]
@@ -267,17 +291,12 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
         if (customer == null) return NotFound();
 
         var username = dto.Username.Trim();
-        var duplicate = await legacy.TCustomers.AnyAsync(c =>
-            c.CustomerID != id &&
-            c.Login_UserName == username &&
-            c.Login_UserName != null && c.Login_UserName != "");
-        if (duplicate)
+        if (await legacy.TCustomers.AnyAsync(c => c.CustomerID != id && c.Login_UserName == username && c.Login_UserName != null && c.Login_UserName != ""))
             return BadRequest(new { message = $"Tên đăng nhập '{username}' đã được dùng cho khách hàng khác." });
 
         customer.Login_UserName = username;
         customer.Login_Password = dto.Password;
         await legacy.SaveChangesAsync();
-
         return Ok(new { username = customer.Login_UserName });
     }
 
@@ -287,42 +306,34 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
     {
         var customer = await legacy.TCustomers.FindAsync(id);
         if (customer == null) return NotFound();
-
         customer.Login_UserName = null;
         customer.Login_Password = null;
         await legacy.SaveChangesAsync();
-
-        return NoContent();
-    }
-
-    [HttpDelete("/api/follow-ups/{activityId:guid}/dismiss")]
-    [RequirePermission("customer.edit")]
-    public async Task<IActionResult> DismissFollowUp(Guid activityId)
-    {
-        var activity = await db.CustomerActivities.FindAsync(activityId);
-        if (activity == null) return NotFound();
-        activity.NextFollowUpDate = null;
-        activity.ModifiedAt = DateTime.UtcNow;
-        activity.ModifiedBy = User.Identity?.Name ?? "system";
-        await db.SaveChangesAsync();
         return NoContent();
     }
 }
 
 // ── DTOs ───────────────────────────────────────────────────────────────────────
 
+public record CustomerStatusDto(string Status);
 public record CustomerAccountDto(string Username, string Password);
 
-public record LegacyCustomerUpsertDto(
-    string Name,
-    string? Code,
-    string? Phone,
-    string? Phone2,
-    string? Email,
-    string? Address,
-    string? TaxCode,
-    string? Representative,
-    string? Source,
-    string? Note,
-    int StatusInt
-);
+public class CustomerUpsertDto
+{
+    public string?  Code           { get; set; }
+    public string   Name           { get; set; } = string.Empty;
+    public bool     IsCompany      { get; set; }   // KH_Cong_Ty
+    public string?  Phone          { get; set; }
+    public string?  Phone2         { get; set; }
+    public string?  Email          { get; set; }
+    public string?  Address        { get; set; }
+    public string?  TaxCode        { get; set; }
+    public string?  Representative { get; set; }
+    public string?  Industry       { get; set; }   // Nganh_Nghe
+    public string?  ContactName    { get; set; }
+    public string?  ContactEmail   { get; set; }
+    public string?  ContactPhone   { get; set; }
+    public string?  Source         { get; set; }
+    public string?  Note           { get; set; }
+    public string?  Status         { get; set; }
+}

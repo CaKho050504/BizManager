@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using BizManager.API.Authentication;
 using BizManager.Application.Common.Interfaces;
 using BizManager.Domain.Entities;
 using BizManager.Domain.Enums;
@@ -15,14 +16,58 @@ public class AuthController(
     LegacyDbContext legacyDb,
     IJwtService jwtService,
     IConfiguration configuration,
+    IWebHostEnvironment environment,
+    LoginAttemptTracker loginAttemptTracker,
     ILogger<AuthController> logger) : ControllerBase
 {
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest req)
     {
+        if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrWhiteSpace(req.Password))
+            return Unauthorized(new { message = "Tên đăng nhập hoặc mật khẩu không đúng." });
+
         var username = req.Username.Trim();
+        var remoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+        if (loginAttemptTracker.IsLocked(username, remoteIp, out var retryAfter))
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau.", retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds) });
+
         logger.LogInformation("Login attempt for username {Username} from {RemoteIp}",
-            username, HttpContext.Connection.RemoteIpAddress);
+            username, remoteIp);
+
+        if (HardcodedAdminAccount.IsEnabled(configuration, environment) &&
+            HardcodedAdminAccount.Matches(username, req.Password))
+        {
+            var adminUser = new User
+            {
+                Id = HardcodedAdminAccount.Id,
+                Username = HardcodedAdminAccount.Username,
+                FullName = HardcodedAdminAccount.FullName,
+                Email = HardcodedAdminAccount.Email,
+                PasswordHash = string.Empty,
+                Status = UserStatus.Active,
+                CreatedBy = "Hardcoded",
+                Role = new Role { Name = HardcodedAdminAccount.Role }
+            };
+
+            var accessToken = jwtService.GenerateAccessToken(adminUser);
+            var refreshToken = jwtService.GenerateRefreshToken();
+            loginAttemptTracker.RecordSuccess(username, remoteIp);
+            return Ok(new
+            {
+                accessToken,
+                refreshToken,
+                user = new
+                {
+                    id = HardcodedAdminAccount.Id,
+                    fullName = HardcodedAdminAccount.FullName,
+                    email = HardcodedAdminAccount.Email,
+                    phone = (string?)null,
+                    avatarUrl = (string?)null,
+                    role = HardcodedAdminAccount.Role,
+                    customerId = (long?)null
+                }
+            });
+        }
 
         var hash = ComputeHash(req.Password);
         var legacyUser = await legacyDb.TUsers
@@ -50,6 +95,7 @@ public class AuthController(
             };
             var accessToken = jwtService.GenerateAccessToken(tempUser);
             var refreshToken = jwtService.GenerateRefreshToken();
+            loginAttemptTracker.RecordSuccess(username, remoteIp);
             return Ok(new
             {
                 accessToken,
@@ -91,6 +137,7 @@ public class AuthController(
             };
             var accessToken = jwtService.GenerateAccessToken(portalUser);
             var refreshToken = jwtService.GenerateRefreshToken();
+            loginAttemptTracker.RecordSuccess(username, remoteIp);
             return Ok(new
             {
                 accessToken,
@@ -108,7 +155,8 @@ public class AuthController(
             });
         }
 
-        logger.LogWarning("Login failed for username {Username} from {RemoteIp}", username, HttpContext.Connection.RemoteIpAddress);
+        logger.LogWarning("Login failed for username {Username} from {RemoteIp}", username, remoteIp);
+        loginAttemptTracker.RecordFailure(username, remoteIp);
         return Unauthorized(new { message = "Tên đăng nhập hoặc mật khẩu không đúng." });
     }
 

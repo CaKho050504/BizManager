@@ -77,6 +77,28 @@ public class TCustomer
 
     [Column("Login_Password")]
     public string? Login_Password { get; set; }
+
+    [Column("Nganh_Nghe")]
+    public string? Nganh_Nghe { get; set; }
+
+    // Các cột NOT NULL trong AppClean.dbo.TCustomer — phải map để INSERT không lỗi
+    [Column("RegionID")]
+    public int RegionID { get; set; }
+
+    [Column("Staff_ID")]
+    public int Staff_ID { get; set; }
+
+    [Column("Tiem_Nang_ID")]
+    public int Tiem_Nang_ID { get; set; }
+
+    [Column("KH_Cong_Ty")]
+    public bool KH_Cong_Ty { get; set; }
+
+    [Column("Total_Contract")]
+    public decimal Total_Contract { get; set; }
+
+    [Column("Total_Payment")]
+    public decimal Total_Payment { get; set; }
 }
 
 // ── TContract ─────────────────────────────────────────────────────────────────
@@ -158,8 +180,11 @@ public class TProject
     [Column("EndDate")]
     public DateTime? EndDate { get; set; }
 
+    [Column("SortOrder")]
+    public int SortOrder { get; set; }
+
     [Column("ProjectTypeID")]
-    public int? ProjectTypeID { get; set; }
+    public int ProjectTypeID { get; set; }
 
     [Column("Domain")]
     public string? Domain { get; set; }
@@ -268,10 +293,14 @@ public class TSeoBaiViet
     [Key][Column("ID_BaiViet")] public long ID_BaiViet { get; set; }
     [Column("ID_Keyword")] public int? ID_Keyword { get; set; }
     [Column("Title")] public string? Title { get; set; }
+    [Column("MucLuc")] public string MucLuc { get; set; } = string.Empty;   // NOT NULL
     [Column("Content")] public string? Content { get; set; }
     [Column("Status")] public int? Status { get; set; }
     [Column("StaffID")] public int? StaffID { get; set; }
+    [Column("Reg_ID")] public int Reg_ID { get; set; }                       // NOT NULL
+    [Column("Modify_ID")] public int Modify_ID { get; set; }                 // NOT NULL
     [Column("Create_Date")] public DateTime? Create_Date { get; set; }
+    [Column("Modify_Date")] public DateTime Modify_Date { get; set; }        // NOT NULL
     [Column("Finish_Date")] public DateTime? Finish_Date { get; set; }
     [Column("Link_Detail")] public string? Link_Detail { get; set; }
     [Column("MetaTitle")] public string? MetaTitle { get; set; }
@@ -306,6 +335,17 @@ public class TSeoCategoryBaiViet
     [Column("Status")] public int? Status { get; set; }
     [Column("Slug")] public string? Slug { get; set; }
     [Column("Type")] public string? Type { get; set; }
+}
+
+// ── TBIZ_NotificationRead ─────────────────────────────────────────────────────
+
+[Table("TBIZ_NotificationRead")]
+public class TBizNotificationRead
+{
+    [Key][Column("ID")] public int ID { get; set; }
+    [Column("UserID")] public int UserID { get; set; }
+    [Column("NotifKey")] public string NotifKey { get; set; } = string.Empty;
+    [Column("ReadAt")] public DateTime ReadAt { get; set; }
 }
 
 // ── TSEO_Keyword ─────────────────────────────────────────────────────────────

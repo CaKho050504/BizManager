@@ -296,15 +296,20 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
         var title   = string.IsNullOrWhiteSpace(dto.Title) ? keywordText : dto.Title.Trim();
         var metaDescription = await aiService.GenerateMetaDescriptionAsync(title, content, ct);
 
+        var now     = DateTime.Now;
         var article = new TSeoBaiViet
         {
             ID_Keyword      = dto.KeywordId,
             Title           = title,
+            MucLuc          = string.Empty,
             Content         = content,
             MetaDescription = metaDescription,
             MetaTitle       = title,
-            Status          = 0, // Draft
-            Create_Date     = DateTime.Now,
+            Status          = 0,
+            Create_Date     = now,
+            Modify_Date     = now,
+            Reg_ID          = 0,
+            Modify_ID       = 0,
             Str1            = "ai-generated",
         };
 
@@ -312,6 +317,70 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
         await legacy.SaveChangesAsync(ct);
 
         return CreatedAtAction(nameof(GetById), new { id = article.ID_BaiViet }, new { id = article.ID_BaiViet });
+    }
+
+    [HttpPost("generate/batch")]
+    [RequirePermission("seo.article.generate")]
+    public async Task<IActionResult> GenerateBatch([FromBody] LegacyBatchGenerateDto dto, CancellationToken ct)
+    {
+        if (dto.KeywordIds == null || dto.KeywordIds.Count == 0)
+            return BadRequest(new { message = "Vui lòng chọn ít nhất 1 từ khóa." });
+
+        var keywords = await legacy.TSeoKeywords.AsNoTracking()
+            .Where(k => dto.KeywordIds.Contains(k.ID_Keyword))
+            .ToListAsync(ct);
+
+        if (keywords.Count == 0)
+            return BadRequest(new { message = "Không tìm thấy từ khóa nào hợp lệ." });
+
+        var results = new List<object>();
+        var errors  = new List<string>();
+
+        foreach (var kw in keywords)
+        {
+            if (ct.IsCancellationRequested) break;
+            try
+            {
+                var keywordText     = kw.Keyword ?? string.Empty;
+                var content         = await aiService.GenerateArticleAsync(keywordText, dto.Instructions, ct);
+                var title           = string.IsNullOrWhiteSpace(dto.Title) ? keywordText : dto.Title.Trim();
+                var metaDescription = await aiService.GenerateMetaDescriptionAsync(title, content, ct);
+
+                var now2    = DateTime.Now;
+                var article = new TSeoBaiViet
+                {
+                    ID_Keyword      = kw.ID_Keyword,
+                    Title           = title,
+                    MucLuc          = string.Empty,
+                    Content         = content,
+                    MetaDescription = metaDescription,
+                    MetaTitle       = title,
+                    Status          = 0,
+                    Create_Date     = now2,
+                    Modify_Date     = now2,
+                    Reg_ID          = 0,
+                    Modify_ID       = 0,
+                    Str1            = "ai-generated",
+                };
+                legacy.TSeoBaiViets.Add(article);
+                await legacy.SaveChangesAsync(ct);
+                results.Add(new { id = article.ID_BaiViet, keyword = keywordText, title });
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"[{kw.Keyword}]: {ex.Message}");
+            }
+        }
+
+        return Ok(new
+        {
+            total   = keywords.Count,
+            success = results.Count,
+            failed  = errors.Count,
+            results,
+            errors,
+            message = $"Đã sinh {results.Count}/{keywords.Count} bài viết.",
+        });
     }
 
     [HttpPost("upload")]
@@ -364,3 +433,10 @@ public record LegacyGenerateArticleDto(
     string? Title,
     string? Instructions
 );
+
+public class LegacyBatchGenerateDto
+{
+    public List<int> KeywordIds    { get; set; } = [];
+    public string?   Title         { get; set; }
+    public string?   Instructions  { get; set; }
+}

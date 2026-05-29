@@ -1,6 +1,5 @@
-using BizManager.Infrastructure.Data;
-using BizManager.Infrastructure.Data.Legacy;
 using BizManager.API.Authorization;
+using BizManager.Infrastructure.Data.Legacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,22 +10,29 @@ namespace BizManager.API.Controllers;
 [Route("api/contracts")]
 [Authorize]
 [RequirePermission("contract.view")]
-public class ContractController(AppDbContext db, LegacyDbContext legacy) : ControllerBase
+public class ContractController(LegacyDbContext legacy) : ControllerBase
 {
-    private static string MapContractStatus(int status) => status switch
+    private static string MapStatus(int status) => status switch
     {
         1 => "Active",
         2 => "Expired",
-        3 => "Terminated",
-        0 => "Draft",
+        3 => "Cancelled",
         _ => "Draft",
+    };
+
+    private static int ParseStatus(string? status) => status switch
+    {
+        "Active" => 1,
+        "Expired" => 2,
+        "Cancelled" => 3,
+        _ => 0,
     };
 
     [HttpGet]
     public async Task<IActionResult> GetList(
         [FromQuery] string? search,
         [FromQuery] string? status,
-        [FromQuery] long? customerId,
+        [FromQuery] string? customerId,
         [FromQuery] DateTime? startFrom,
         [FromQuery] DateTime? startTo,
         [FromQuery] DateTime? endFrom,
@@ -36,153 +42,218 @@ public class ContractController(AppDbContext db, LegacyDbContext legacy) : Contr
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
-        var q = legacy.TContracts.AsQueryable();
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+
+        var q =
+            from contract in legacy.TContracts.AsNoTracking()
+            join customer in legacy.TCustomers.AsNoTracking()
+                on contract.CustomerID equals customer.CustomerID into customers
+            from customer in customers.DefaultIfEmpty()
+            select new { contract, customer };
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
-            q = q.Where(c => c.ContractCode != null && c.ContractCode.Contains(s));
+            q = q.Where(x =>
+                (x.contract.ContractCode != null && x.contract.ContractCode.Contains(s)) ||
+                (x.contract.Domain != null && x.contract.Domain.Contains(s)) ||
+                (x.customer != null && x.customer.CustomerName.Contains(s)));
         }
 
-        if (!string.IsNullOrWhiteSpace(status) && int.TryParse(status, out var statusInt))
-            q = q.Where(c => c.Status == statusInt);
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var statusInt = ParseStatus(status);
+            q = q.Where(x => x.contract.Status == statusInt);
+        }
 
-        if (customerId.HasValue)
-            q = q.Where(c => c.CustomerID == customerId.Value);
+        if (!string.IsNullOrWhiteSpace(customerId) && long.TryParse(customerId, out var cid))
+            q = q.Where(x => x.contract.CustomerID == cid);
 
-        if (startFrom.HasValue)
-            q = q.Where(c => c.BeginDate >= startFrom.Value);
-        if (startTo.HasValue)
-            q = q.Where(c => c.BeginDate <= startTo.Value);
-
-        if (endFrom.HasValue)
-            q = q.Where(c => c.EndDate >= endFrom.Value);
-        if (endTo.HasValue)
-            q = q.Where(c => c.EndDate <= endTo.Value);
-
-        if (minValue.HasValue)
-            q = q.Where(c => c.Total >= minValue.Value);
-        if (maxValue.HasValue)
-            q = q.Where(c => c.Total <= maxValue.Value);
+        if (startFrom.HasValue) q = q.Where(x => x.contract.BeginDate >= startFrom.Value);
+        if (startTo.HasValue) q = q.Where(x => x.contract.BeginDate <= startTo.Value);
+        if (endFrom.HasValue) q = q.Where(x => x.contract.EndDate >= endFrom.Value);
+        if (endTo.HasValue) q = q.Where(x => x.contract.EndDate <= endTo.Value);
+        if (minValue.HasValue) q = q.Where(x => (x.contract.Total ?? x.contract.ValueBefTax ?? 0) >= minValue.Value);
+        if (maxValue.HasValue) q = q.Where(x => (x.contract.Total ?? x.contract.ValueBefTax ?? 0) <= maxValue.Value);
 
         var total = await q.CountAsync();
-        var items = await q
-            .OrderByDescending(c => c.Create_Date)
+        var rows = await q
+            .OrderByDescending(x => x.contract.Create_Date)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(c => new
+            .Select(x => new
             {
-                id          = c.ContractID,
-                code        = c.ContractCode,
-                customerId  = c.CustomerID,
-                totalValue  = c.Total,
-                vat         = c.VAT,
-                valueBefTax = c.ValueBefTax,
-                startDate   = c.BeginDate,
-                endDate     = c.EndDate,
-                signDate    = c.SignDate,
-                domain      = c.Domain,
-                note        = c.Note,
-                statusInt   = c.Status,
-                createDate  = c.Create_Date,
+                x.contract.ContractID,
+                x.contract.ContractCode,
+                x.contract.ContactTypeID,
+                x.contract.CustomerID,
+                CustomerName = x.customer != null ? x.customer.CustomerName : "",
+                x.contract.BeginDate,
+                x.contract.EndDate,
+                x.contract.ValueBefTax,
+                x.contract.VAT,
+                x.contract.Total,
+                x.contract.Status,
+                x.contract.SignDate,
+                x.contract.Note,
+                x.contract.Domain,
+                x.contract.Expire_Date,
+                x.contract.Create_Date,
             })
             .ToListAsync();
 
-        var mapped = items.Select(c => new
+        var items = rows.Select(c => new
         {
-            c.id, c.code, c.customerId, c.totalValue, c.vat, c.valueBefTax,
-            c.startDate, c.endDate, c.signDate, c.domain, c.note, c.createDate,
-            status = MapContractStatus(c.statusInt),
+            id = c.ContractID.ToString(),
+            code = c.ContractCode ?? $"HD-{c.ContractID}",
+            name = c.Domain,
+            customerId = c.CustomerID.ToString(),
+            customerName = c.CustomerName,
+            contractTypeId = c.ContactTypeID?.ToString(),
+            contractTypeName = c.ContactTypeID?.ToString() ?? "AppClean",
+            startDate = c.BeginDate,
+            endDate = c.EndDate ?? c.Expire_Date,
+            value = c.ValueBefTax ?? c.Total ?? 0,
+            taxRate = c.VAT,
+            taxAmount = c.VAT.HasValue && c.ValueBefTax.HasValue ? c.ValueBefTax.Value * c.VAT.Value / 100m : (decimal?)null,
+            totalValue = c.Total ?? c.ValueBefTax ?? 0,
+            currency = "VND",
+            status = MapStatus(c.Status),
+            signedBy = (string?)null,
+            signedDate = c.SignDate,
+            signatureUrl = (string?)null,
+            note = c.Note,
+            createdAt = c.Create_Date,
         });
 
-        return Ok(new { total, items = mapped });
+        return Ok(new { total, page, pageSize, items });
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetById(int id)
     {
-        var c = await legacy.TContracts.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.ContractID == id);
+        var row = await (
+            from contract in legacy.TContracts.AsNoTracking()
+            join customer in legacy.TCustomers.AsNoTracking()
+                on contract.CustomerID equals customer.CustomerID into customers
+            from customer in customers.DefaultIfEmpty()
+            where contract.ContractID == id
+            select new { contract, customer }
+        ).FirstOrDefaultAsync();
 
-        if (c == null) return NotFound();
+        if (row == null) return NotFound();
 
+        var c = row.contract;
         return Ok(new
         {
-            id          = c.ContractID,
-            code        = c.ContractCode,
-            customerId  = c.CustomerID,
-            totalValue  = c.Total,
-            vat         = c.VAT,
-            valueBefTax = c.ValueBefTax,
-            startDate   = c.BeginDate,
-            endDate     = c.EndDate,
-            expireDate  = c.Expire_Date,
-            signDate    = c.SignDate,
-            domain      = c.Domain,
-            note        = c.Note,
-            createDate  = c.Create_Date,
-            status      = MapContractStatus(c.Status),
+            id = c.ContractID.ToString(),
+            code = c.ContractCode ?? $"HD-{c.ContractID}",
+            name = c.Domain,
+            customerId = c.CustomerID.ToString(),
+            customerName = row.customer?.CustomerName ?? "",
+            contractTypeId = c.ContactTypeID?.ToString(),
+            contractTypeName = c.ContactTypeID?.ToString() ?? "AppClean",
+            startDate = c.BeginDate,
+            endDate = c.EndDate ?? c.Expire_Date,
+            value = c.ValueBefTax ?? c.Total ?? 0,
+            taxRate = c.VAT,
+            taxAmount = c.VAT.HasValue && c.ValueBefTax.HasValue ? c.ValueBefTax.Value * c.VAT.Value / 100m : (decimal?)null,
+            totalValue = c.Total ?? c.ValueBefTax ?? 0,
+            currency = "VND",
+            status = MapStatus(c.Status),
+            signedBy = (string?)null,
+            signedDate = c.SignDate,
+            signatureUrl = (string?)null,
+            note = c.Note,
+            createdAt = c.Create_Date,
+            modifiedAt = (DateTime?)null,
         });
     }
 
     [HttpPost]
     [RequirePermission("contract.create")]
-    public async Task<IActionResult> Create([FromBody] LegacyContractUpsertDto dto)
+    public async Task<IActionResult> Create([FromBody] ContractUpsertDto dto)
     {
+        if (string.IsNullOrWhiteSpace(dto.CustomerId) || !long.TryParse(dto.CustomerId, out var customerId))
+            return BadRequest(new { message = "Vui lòng chọn khách hàng." });
+        if (!await legacy.TCustomers.AnyAsync(c => c.CustomerID == customerId))
+            return BadRequest(new { message = "Khách hàng không tồn tại trong AppClean." });
+
+        if (string.IsNullOrWhiteSpace(dto.Code))
+            return BadRequest(new { message = "Vui lòng nhập mã hợp đồng." });
+
+        var code = dto.Code.Trim();
+        if (await legacy.TContracts.AnyAsync(c => c.ContractCode == code))
+            return BadRequest(new { message = $"Mã hợp đồng '{code}' đã tồn tại." });
+
         var contract = new TContract
         {
-            CustomerID    = dto.CustomerId,
-            ContractCode  = dto.Code.Trim(),
-            ValueBefTax   = dto.ValueBefTax,
-            VAT           = dto.Vat,
-            Total         = dto.TotalValue,
-            BeginDate     = dto.StartDate,
-            EndDate       = dto.EndDate,
-            SignDate       = dto.SignDate,
-            Domain        = dto.Domain?.Trim(),
-            Note          = dto.Note?.Trim(),
-            Status        = dto.StatusInt,
-            Create_Date   = DateTime.UtcNow,
+            ContractCode = code,
+            CustomerID = customerId,
+            ContactTypeID = ParseNullableInt(dto.ContractTypeId),
+            BeginDate = dto.StartDate,
+            EndDate = dto.EndDate,
+            ValueBefTax = dto.Value,
+            VAT = dto.TaxRate.HasValue ? (int)Math.Round(dto.TaxRate.Value) : null,
+            Total = dto.Value + (dto.TaxRate.HasValue ? dto.Value * dto.TaxRate.Value / 100m : 0),
+            Status = ParseStatus(dto.Status),
+            SignDate = dto.SignedDate,
+            Note = dto.Note?.Trim(),
+            Domain = dto.Name?.Trim(),
+            Create_Date = DateTime.UtcNow,
         };
 
-        legacy.TContracts.Add(contract);
-        await legacy.SaveChangesAsync();
-        return Ok(new { id = contract.ContractID, code = contract.ContractCode });
+        try
+        {
+            legacy.TContracts.Add(contract);
+            await legacy.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { message = $"Không thể lưu hợp đồng: {ex.InnerException?.Message ?? ex.Message}" });
+        }
+        return Ok(new { id = contract.ContractID.ToString(), code = contract.ContractCode });
     }
 
     [HttpPut("{id:int}")]
     [RequirePermission("contract.edit")]
-    public async Task<IActionResult> Update(int id, [FromBody] LegacyContractUpsertDto dto)
+    public async Task<IActionResult> Update(int id, [FromBody] ContractUpsertDto dto)
     {
         var contract = await legacy.TContracts.FindAsync(id);
         if (contract == null) return NotFound();
 
-        contract.CustomerID   = dto.CustomerId;
-        contract.ContractCode = dto.Code.Trim();
-        contract.ValueBefTax  = dto.ValueBefTax;
-        contract.VAT          = dto.Vat;
-        contract.Total        = dto.TotalValue;
-        contract.BeginDate    = dto.StartDate;
-        contract.EndDate      = dto.EndDate;
-        contract.SignDate      = dto.SignDate;
-        contract.Domain       = dto.Domain?.Trim();
-        contract.Note         = dto.Note?.Trim();
-        contract.Status       = dto.StatusInt;
+        if (string.IsNullOrWhiteSpace(dto.CustomerId) || !long.TryParse(dto.CustomerId, out var customerId))
+            return BadRequest(new { message = "Vui lòng chọn khách hàng." });
+        if (!await legacy.TCustomers.AnyAsync(c => c.CustomerID == customerId))
+            return BadRequest(new { message = "Khách hàng không tồn tại trong AppClean." });
+
+        contract.CustomerID = customerId;
+        contract.ContactTypeID = ParseNullableInt(dto.ContractTypeId);
+        contract.BeginDate = dto.StartDate;
+        contract.EndDate = dto.EndDate;
+        contract.ValueBefTax = dto.Value;
+        contract.VAT = dto.TaxRate.HasValue ? (int)Math.Round(dto.TaxRate.Value) : null;
+        contract.Total = dto.Value + (dto.TaxRate.HasValue ? dto.Value * dto.TaxRate.Value / 100m : 0);
+        contract.Status = ParseStatus(dto.Status);
+        contract.SignDate = dto.SignedDate;
+        contract.Note = dto.Note?.Trim();
+        contract.Domain = dto.Name?.Trim();
 
         await legacy.SaveChangesAsync();
-        return Ok(new { id = contract.ContractID });
+        return Ok(new { id = contract.ContractID.ToString() });
     }
 
     [HttpPatch("{id:int}/status")]
     [RequirePermission("contract.edit")]
-    public async Task<IActionResult> UpdateStatus(int id, [FromBody] LegacyContractStatusDto dto)
+    public async Task<IActionResult> UpdateStatus(int id, [FromBody] ContractStatusDto dto)
     {
         var contract = await legacy.TContracts.FindAsync(id);
         if (contract == null) return NotFound();
 
-        contract.Status = dto.StatusInt;
+        contract.Status = ParseStatus(dto.Status);
         await legacy.SaveChangesAsync();
-        return Ok(new { id = contract.ContractID, status = MapContractStatus(contract.Status) });
+        return Ok(new { id = contract.ContractID.ToString(), status = MapStatus(contract.Status) });
     }
 
     [HttpDelete("{id:int}")]
@@ -197,89 +268,60 @@ public class ContractController(AppDbContext db, LegacyDbContext legacy) : Contr
         return NoContent();
     }
 
-    // ContractTypes now live in AppDbContext (BizManager-owned lookup)
     [HttpGet("types")]
     public async Task<IActionResult> GetTypes()
     {
-        var types = await db.ContractTypes
-            .OrderBy(t => t.Name)
-            .Select(t => new { t.Id, t.Name, t.Description })
+        var ids = await legacy.TContracts.AsNoTracking()
+            .Where(c => c.ContactTypeID != null)
+            .Select(c => c.ContactTypeID!.Value)
+            .Distinct()
+            .OrderBy(id => id)
             .ToListAsync();
-        return Ok(types);
+
+        return Ok(ids.Select(id => new { id = id.ToString(), name = $"Loai {id}", description = (string?)null }));
     }
 
     [HttpPost("types")]
-    [RequirePermission("contract.create")]
-    public async Task<IActionResult> CreateType([FromBody] ContractTypeUpsertDto dto)
-    {
-        var name = dto.Name.Trim();
-        if (await db.ContractTypes.AnyAsync(t => t.Name == name))
-            return BadRequest(new { message = "Tên loại hợp đồng đã tồn tại." });
-
-        var type = new BizManager.Domain.Entities.ContractType
-        {
-            Name        = name,
-            Description = dto.Description?.Trim(),
-            CreatedBy   = User.Identity?.Name ?? "system"
-        };
-        db.ContractTypes.Add(type);
-        await db.SaveChangesAsync();
-        return Ok(new { type.Id, type.Name, type.Description });
-    }
-
-    [HttpPut("types/{typeId:guid}")]
+    [HttpPut("types/{typeId}")]
+    [HttpDelete("types/{typeId}")]
     [RequirePermission("contract.edit")]
-    public async Task<IActionResult> UpdateType(Guid typeId, [FromBody] ContractTypeUpsertDto dto)
-    {
-        var type = await db.ContractTypes.FindAsync(typeId);
-        if (type == null) return NotFound();
+    public IActionResult ContractTypesNotSupported()
+        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "AppClean khong co bang loai hop dong rieng de chinh sua." });
 
-        var name = dto.Name.Trim();
-        if (await db.ContractTypes.AnyAsync(t => t.Id != typeId && t.Name == name))
-            return BadRequest(new { message = "Tên loại hợp đồng đã tồn tại." });
+    [HttpPost("{id:int}/signature")]
+    [HttpDelete("{id:int}/signature")]
+    [RequirePermission("contract.edit")]
+    public IActionResult SignaturesNotSupported()
+        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "AppClean.TContract khong co cot luu chu ky so." });
 
-        type.Name        = name;
-        type.Description = dto.Description?.Trim();
-        type.ModifiedAt  = DateTime.UtcNow;
-        type.ModifiedBy  = User.Identity?.Name ?? "system";
-        await db.SaveChangesAsync();
-        return NoContent();
-    }
 
-    [HttpDelete("types/{typeId:guid}")]
-    [RequirePermission("contract.delete")]
-    public async Task<IActionResult> DeleteType(Guid typeId)
-    {
-        var type = await db.ContractTypes
-            .Include(t => t.Contracts)
-            .FirstOrDefaultAsync(t => t.Id == typeId);
-        if (type == null) return NotFound();
-        if (type.Contracts.Count > 0)
-            return BadRequest(new { message = "Loại hợp đồng đang được sử dụng, không thể xóa." });
 
-        db.ContractTypes.Remove(type);
-        await db.SaveChangesAsync();
-        return NoContent();
-    }
+    private static int? ParseNullableInt(string? value)
+        => int.TryParse(value, out var id) ? id : null;
 }
 
-// ── DTOs ───────────────────────────────────────────────────────────────────────
-
-public class LegacyContractUpsertDto
+public class ContractUpsertDto
 {
     public string Code { get; set; } = string.Empty;
-    public long CustomerId { get; set; }
-    public decimal? ValueBefTax { get; set; }
-    public int? Vat { get; set; }
-    public decimal? TotalValue { get; set; }
-    public DateTime? StartDate { get; set; }
-    public DateTime? EndDate { get; set; }
-    public DateTime? SignDate { get; set; }
-    public string? Domain { get; set; }
+    public string? Name { get; set; }
+    public string CustomerId { get; set; } = string.Empty;
+    public string? ContractTypeId { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
+    public decimal Value { get; set; }
+    public decimal? TaxRate { get; set; }
+    public string? Currency { get; set; }
+    public string? Status { get; set; }
+    public string? SignedBy { get; set; }
+    public DateTime? SignedDate { get; set; }
     public string? Note { get; set; }
-    public int StatusInt { get; set; }
 }
 
-public record LegacyContractStatusDto(int StatusInt);
-
+public record ContractStatusDto(string Status);
 public record ContractTypeUpsertDto(string Name, string? Description);
+public class ContractSignatureDto
+{
+    public string? Base64Image { get; set; }
+    public string? SignedBy { get; set; }
+    public DateTime? SignedDate { get; set; }
+}
