@@ -235,28 +235,55 @@ export default function SeoKeywordPage() {
       title: 'Từ khóa', dataIndex: 'keyword',
       render: (value, record) => (
         <Space direction="vertical" size={0}>
-          <strong>{value}</strong>
-          {record.targetUrl && <span style={{ color: '#8c8c8c', fontSize: 12 }}>{record.targetUrl}</span>}
+          <strong style={{ color: '#0f172a' }}>{value}</strong>
+          {record.targetUrl && (
+            <span style={{ color: '#94a3b8', fontSize: 11 }}>
+              {record.targetUrl}
+            </span>
+          )}
         </Space>
       ),
     },
-    { title: 'Nhóm', dataIndex: ['category', 'name'], width: 160, render: v => v ? <Tag>{v}</Tag> : '-' },
-    { title: 'Volume', dataIndex: 'searchVolume', width: 100, align: 'right', render: v => v?.toLocaleString('vi') ?? '-' },
-    { title: 'Độ khó', dataIndex: 'difficulty', width: 80, align: 'right', render: v => v ?? '-' },
     {
-      title: 'Top', width: 80, align: 'right',
+      title: 'Nhóm', dataIndex: ['category', 'name'], width: 160,
+      render: v => v ? <Tag color="purple" style={{ borderRadius: 20 }}>{v}</Tag> : <span style={{ color: '#cbd5e1' }}>–</span>,
+    },
+    {
+      title: 'Volume', dataIndex: 'searchVolume', width: 100, align: 'right',
+      render: v => v != null
+        ? <span style={{ fontWeight: 600, color: '#0f172a' }}>{v.toLocaleString('vi')}</span>
+        : <span style={{ color: '#cbd5e1' }}>–</span>,
+    },
+    {
+      title: 'Độ khó', dataIndex: 'difficulty', width: 80, align: 'right',
+      render: v => {
+        if (v == null) return <span style={{ color: '#cbd5e1' }}>–</span>
+        const color = v <= 30 ? '#10b981' : v <= 60 ? '#f59e0b' : '#ef4444'
+        return <span style={{ fontWeight: 700, color }}>{v}</span>
+      },
+    },
+    {
+      title: 'Thứ hạng', width: 90, align: 'center',
       render: (_v: unknown, record: SeoKeyword) => {
         const v = record.currentRanking ?? record.currentRank
-        if (v == null) return '-'
-        const color = v <= 3 ? 'gold' : v <= 10 ? 'green' : v <= 20 ? 'blue' : 'default'
-        return <Tag color={color}>#{v}</Tag>
+        if (v == null) return <span style={{ color: '#cbd5e1' }}>–</span>
+        let className = 'rank-default'
+        if (v <= 3)  className = 'rank-top3'
+        else if (v <= 10) className = 'rank-top10'
+        else if (v <= 20) className = 'rank-top20'
+        else if (v <= 50) className = 'rank-top50'
+        return (
+          <Tag className={className} style={{ minWidth: 40, textAlign: 'center', fontWeight: 700, fontSize: 12 }}>
+            #{v}
+          </Tag>
+        )
       },
     },
     {
       title: 'Trạng thái', dataIndex: 'status', width: 120,
       render: (v: string) => {
         const normalized = (v.charAt(0).toUpperCase() + v.slice(1).toLowerCase()) as KeywordStatus
-        return <Tag color={STATUS_COLOR[normalized] ?? 'default'}>{STATUS_LABEL[normalized] ?? v}</Tag>
+        return <Tag color={STATUS_COLOR[normalized] ?? 'default'} style={{ borderRadius: 20 }}>{STATUS_LABEL[normalized] ?? v}</Tag>
       },
     },
     {

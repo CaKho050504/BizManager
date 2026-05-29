@@ -16,7 +16,9 @@ public sealed class RequirePermissionAttribute(string actionCode) : Attribute, I
             return;
         }
 
-        var role = user.FindFirstValue("role") ?? string.Empty;
+        var role = user.FindFirstValue("role")
+                   ?? user.FindFirstValue(ClaimTypes.Role)
+                   ?? string.Empty;
         var allowed = role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
             || !actionCode.StartsWith("admin.", StringComparison.OrdinalIgnoreCase);
 

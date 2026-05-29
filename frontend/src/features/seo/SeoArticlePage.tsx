@@ -91,10 +91,18 @@ const sortOptions = [
 ]
 
 const statusColor: Record<ArticleStatus, string> = {
-  Draft: 'default',
-  Review: 'blue',
-  Published: 'green',
-  Archived: 'gray',
+  Draft:     'default',
+  Review:    'processing',
+  Published: 'success',
+  Archived:  'warning',
+}
+
+// Pill badge styles for article status
+const statusPillStyle: Record<ArticleStatus, React.CSSProperties> = {
+  Draft:     { background: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' },
+  Review:    { background: '#dbeafe', color: '#1d4ed8', border: '1px solid #bfdbfe' },
+  Published: { background: '#d1fae5', color: '#065f46', border: '1px solid #a7f3d0' },
+  Archived:  { background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a' },
 }
 
 const statusLabel: Record<ArticleStatus, string> = {
@@ -353,32 +361,63 @@ export default function SeoArticlePage() {
   const columns: ColumnsType<SeoArticle> = [
     {
       title: 'STT', width: 56, align: 'center',
-      render: (_v, _r, index) => (page - 1) * pageSize + index + 1,
+      render: (_v, _r, index) => (
+        <span style={{ color: '#94a3b8', fontWeight: 500 }}>{(page - 1) * pageSize + index + 1}</span>
+      ),
     },
     {
       title: 'Tiêu đề',
       dataIndex: 'title',
       render: (value, record) => (
-        <Space direction="vertical" size={0}>
-          <strong>{value}</strong>
-          <span style={{ color: '#8c8c8c', fontSize: 12 }}>{record.slug}</span>
+        <Space direction="vertical" size={2}>
+          <strong style={{ color: '#0f172a', lineHeight: 1.4 }}>{value}</strong>
+          {record.slug && (
+            <span style={{ color: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}>/{record.slug}</span>
+          )}
+          {record.metaDescription && (
+            <span style={{ color: '#64748b', fontSize: 12, display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+              {record.metaDescription}
+            </span>
+          )}
         </Space>
       ),
     },
-    { title: 'Từ khóa', dataIndex: ['keyword', 'keyword'], width: 180 },
-    { title: 'Nhóm', dataIndex: ['category', 'name'], width: 160, render: v => v ?? '-' },
-    { title: 'Từ', dataIndex: 'wordCount', width: 80, align: 'right' },
+    {
+      title: 'Từ khóa', dataIndex: ['keyword', 'keyword'], width: 180,
+      render: v => v ? <Tag color="blue" style={{ borderRadius: 20 }}>{v}</Tag> : <span style={{ color: '#cbd5e1' }}>–</span>,
+    },
+    {
+      title: 'Nhóm', dataIndex: ['category', 'name'], width: 150,
+      render: v => v ? <Tag color="purple" style={{ borderRadius: 20 }}>{v}</Tag> : <span style={{ color: '#cbd5e1' }}>–</span>,
+    },
+    {
+      title: 'Số từ', dataIndex: 'wordCount', width: 90, align: 'right',
+      render: v => <span style={{ fontWeight: 600, color: '#0f172a' }}>{v > 0 ? v.toLocaleString() : '–'}</span>,
+    },
     {
       title: 'AI',
       dataIndex: 'aiGenerated',
-      width: 70,
-      render: (v: boolean) => v ? <Tag color="purple">AI</Tag> : null,
+      width: 70, align: 'center',
+      render: (v: boolean) => v
+        ? <Tag color="purple" style={{ borderRadius: 20, fontSize: 10, fontWeight: 700 }}>AI</Tag>
+        : null,
     },
     {
       title: 'Trạng thái',
       dataIndex: 'status',
-      width: 120,
-      render: (v: ArticleStatus) => <Tag color={statusColor[v]}>{statusLabel[v]}</Tag>,
+      width: 130,
+      render: (v: ArticleStatus) => (
+        <span style={{
+          ...statusPillStyle[v],
+          padding: '3px 12px',
+          borderRadius: 20,
+          fontSize: 12,
+          fontWeight: 600,
+          display: 'inline-block',
+        }}>
+          {statusLabel[v]}
+        </span>
+      ),
     },
     {
       title: '',

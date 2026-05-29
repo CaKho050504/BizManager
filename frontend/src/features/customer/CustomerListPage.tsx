@@ -20,6 +20,20 @@ import dayjs from 'dayjs'
 const { Text, Paragraph } = Typography
 const { TextArea } = Input
 
+// ── Vietnamese encoding fix ───────────────────────────────────────────────────
+// Some data is stored as UTF-8 bytes decoded as Latin-1 — re-encode correctly.
+function fixVietnamese(str?: string | null): string {
+  if (!str) return ''
+  try {
+    const bytes = Uint8Array.from(str.split('').map(c => c.charCodeAt(0)))
+    const decoded = new TextDecoder('utf-8').decode(bytes)
+    // If decoding produces replacement chars (invalid UTF-8) fall back to original
+    return decoded.includes('�') ? str : decoded
+  } catch {
+    return str
+  }
+}
+
 interface Customer {
   id: number
   code: string
@@ -75,10 +89,10 @@ interface CustomerDetailResponse extends Customer {
 }
 
 const STATUS_DEFS = [
-  { value: 'Potential', label: 'Tiềm năng',    color: 'blue',   borderColor: '#1890ff', desc: 'Khách hàng mới tiếp cận' },
-  { value: 'Active',    label: 'Đang hợp tác', color: 'green',  borderColor: '#52c41a', desc: 'Có hợp đồng đang hiệu lực' },
-  { value: 'Inactive',  label: 'Tạm ngưng',    color: 'orange', borderColor: '#fa8c16', desc: 'Ngưng giao dịch tạm thời' },
-  { value: 'Lost',      label: 'Đã hủy hợp tác', color: 'red',    borderColor: '#ff4d4f', desc: 'Thất bại, ngưng hợp tác' },
+  { value: 'Potential', label: 'Tiềm năng',       color: 'blue',    borderColor: '#0ea5e9', bg: '#e0f2fe', desc: 'Khách hàng mới tiếp cận' },
+  { value: 'Active',    label: 'Đang hợp tác',    color: 'success', borderColor: '#10b981', bg: '#d1fae5', desc: 'Có hợp đồng đang hiệu lực' },
+  { value: 'Inactive',  label: 'Tạm ngưng',       color: 'warning', borderColor: '#f59e0b', bg: '#fef3c7', desc: 'Ngưng giao dịch tạm thời' },
+  { value: 'Lost',      label: 'Đã hủy hợp tác', color: 'error',   borderColor: '#ef4444', bg: '#fee2e2', desc: 'Thất bại, ngưng hợp tác' },
 ]
 
 const SOURCE_OPTIONS = [
@@ -263,9 +277,29 @@ export default function CustomerListPage() {
 
   const columns = [
     {
+      title: '', key: 'avatar', width: 48,
+      render: (_: unknown, record: Customer) => {
+        const displayName = fixVietnamese(record.name)
+        const initials = displayName.trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase() || '?'
+        const colors = ['#0ea5e9', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4']
+        const colorIndex = record.id % colors.length
+        return (
+          <div style={{
+            width: 36, height: 36, borderRadius: '50%',
+            background: colors[colorIndex],
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: '#fff', fontWeight: 700, fontSize: 13,
+            flexShrink: 0, cursor: 'pointer',
+          }} onClick={() => setDetailCustomerId(record.id)}>
+            {initials}
+          </div>
+        )
+      },
+    },
+    {
       title: 'Mã KH', dataIndex: 'code', width: 110,
       render: (v: string, record: Customer) => (
-        <Button type="link" size="small" style={{ padding: 0, fontWeight: 600 }} onClick={() => setDetailCustomerId(record.id)}>
+        <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, color: '#0ea5e9' }} onClick={() => setDetailCustomerId(record.id)}>
           {v}
         </Button>
       ),
@@ -274,33 +308,50 @@ export default function CustomerListPage() {
       title: 'Tên khách hàng', dataIndex: 'name',
       render: (v: string, record: Customer) => (
         <div>
-          <Text strong>{v}</Text>
-          {record.shortName && <div style={{ fontSize: 11, color: '#8c8c8c' }}>{record.shortName}</div>}
+          <Text strong style={{ color: '#0f172a' }}>{fixVietnamese(v)}</Text>
+          {record.shortName && <div style={{ fontSize: 11, color: '#94a3b8' }}>{fixVietnamese(record.shortName)}</div>}
         </div>
       ),
     },
     {
       title: 'Điện thoại', dataIndex: 'phone', width: 130,
-      render: (v?: string) => v ? <Space size={4}><PhoneOutlined style={{ color: '#bfbfbf' }} />{v}</Space> : '–',
+      render: (v?: string) => v
+        ? <Space size={4}><PhoneOutlined style={{ color: '#0ea5e9' }} /><span style={{ fontWeight: 500 }}>{v}</span></Space>
+        : <Text style={{ color: '#e2e8f0' }}>–</Text>,
     },
     {
       title: 'Email', dataIndex: 'email',
-      render: (v?: string) => v ? <Space size={4}><MailOutlined style={{ color: '#bfbfbf' }} />{v}</Space> : '–',
+      render: (v?: string) => v
+        ? <Space size={4}><MailOutlined style={{ color: '#8b5cf6' }} />{v}</Space>
+        : <Text style={{ color: '#e2e8f0' }}>–</Text>,
     },
     {
       title: 'Ngành nghề', dataIndex: 'industry', width: 150,
-      render: (v?: string) => INDUSTRY_OPTIONS.find(o => o.value === v)?.label ?? v ?? '–',
+      render: (v?: string) => {
+        const label = INDUSTRY_OPTIONS.find(o => o.value === v)?.label ?? v ?? '–'
+        return v ? <Tag style={{ borderRadius: 6 }}>{label}</Tag> : <Text style={{ color: '#e2e8f0' }}>–</Text>
+      },
     },
-    { title: 'Trạng thái', dataIndex: 'status', width: 130, render: (v: string) => getStatusBadge(v) },
+    {
+      title: 'Trạng thái', dataIndex: 'status', width: 140,
+      render: (v: string) => {
+        const found = STATUS_DEFS.find(s => s.value === v)
+        return <Tag color={found?.color ?? 'default'}>{found?.label ?? v}</Tag>
+      },
+    },
     {
       title: 'Hành động', key: 'action', width: 140, align: 'right' as const,
       render: (_: unknown, record: Customer) => (
         <Space size={4}>
           <Tooltip title="Xem chi tiết">
-            <Button size="small" type="text" icon={<InfoCircleOutlined />} onClick={() => setDetailCustomerId(record.id)} />
+            <Button size="small" type="text" icon={<InfoCircleOutlined />}
+              style={{ color: '#0ea5e9' }}
+              onClick={() => setDetailCustomerId(record.id)} />
           </Tooltip>
           <Tooltip title="Sửa">
-            <Button size="small" type="text" icon={<EditOutlined />} onClick={() => handleEditClick(record)} />
+            <Button size="small" type="text" icon={<EditOutlined />}
+              style={{ color: '#8b5cf6' }}
+              onClick={() => handleEditClick(record)} />
           </Tooltip>
           <Tooltip title="Xóa">
             <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => handleDeleteClick(record.id)} />
@@ -381,13 +432,42 @@ export default function CustomerListPage() {
         )}
       </Card>
 
+      {/* Stats bar */}
+      <Row gutter={[12, 12]}>
+        {[
+          { label: 'Tổng khách hàng', value: customerData?.total ?? 0, color: '#0ea5e9', bg: '#e0f2fe' },
+          { label: 'Đang hợp tác',    value: customerData?.items.filter(c => c.status === 'Active').length ?? 0,    color: '#10b981', bg: '#d1fae5' },
+          { label: 'Tiềm năng',       value: customerData?.items.filter(c => c.status === 'Potential').length ?? 0, color: '#8b5cf6', bg: '#ede9fe' },
+          { label: 'Tạm ngưng/Hủy',  value: customerData?.items.filter(c => c.status === 'Inactive' || c.status === 'Lost').length ?? 0, color: '#f59e0b', bg: '#fef3c7' },
+        ].map(stat => (
+          <Col xs={12} sm={6} key={stat.label}>
+            <Card bordered={false} style={{ height: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{
+                  width: 40, height: 40, borderRadius: 10,
+                  background: stat.bg,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  flexShrink: 0,
+                }}>
+                  <div style={{ width: 12, height: 12, borderRadius: '50%', background: stat.color }} />
+                </div>
+                <div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: stat.color, lineHeight: 1 }}>{stat.value}</div>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{stat.label}</div>
+                </div>
+              </div>
+            </Card>
+          </Col>
+        ))}
+      </Row>
+
       <Tabs
         className="crm-tabs-selector"
         activeKey={activeTab}
         onChange={setActiveTab}
         type="card"
         tabBarExtraContent={
-          <Tag color="blue" style={{ marginBottom: 8 }}>Tổng số Leads: {customerData?.total ?? 0}</Tag>
+          <Tag color="blue" style={{ marginBottom: 8, borderRadius: 20, fontWeight: 600 }}>Tổng: {customerData?.total ?? 0} khách hàng</Tag>
         }
         items={[
           {
@@ -407,8 +487,8 @@ export default function CustomerListPage() {
                             onClick={() => setDetailCustomerId(c.id)}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                               <div style={{ flex: 1 }}>
-                                <Text strong style={{ fontSize: 14 }}>{c.name}</Text>
-                                <div style={{ fontSize: 11, color: '#8c8c8c' }}>{c.code}</div>
+                                <Text strong style={{ fontSize: 14, color: '#0f172a' }}>{fixVietnamese(c.name)}</Text>
+                                <div style={{ fontSize: 11, color: '#94a3b8' }}>{c.code}</div>
                               </div>
                               {getStatusBadge(c.status)}
                             </div>
@@ -486,7 +566,7 @@ export default function CustomerListPage() {
                               styles={{ body: { padding: 10 } }}
                               style={{ cursor: 'grab', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', borderRadius: 6 }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, fontSize: 13 }}
+                                <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, fontSize: 13, color: '#0ea5e9' }}
                                   onClick={() => setDetailCustomerId(cust.id)}>
                                   {cust.code}
                                 </Button>
@@ -500,8 +580,8 @@ export default function CustomerListPage() {
                               </div>
 
                               <div style={{ margin: '4px 0 8px' }}>
-                                <Text strong style={{ fontSize: 13 }}>{cust.name}</Text>
-                                {cust.shortName && <div style={{ fontSize: 11, color: '#8c8c8c' }}>{cust.shortName}</div>}
+                                <Text strong style={{ fontSize: 13, color: '#0f172a' }}>{fixVietnamese(cust.name)}</Text>
+                                {cust.shortName && <div style={{ fontSize: 11, color: '#94a3b8' }}>{fixVietnamese(cust.shortName)}</div>}
                               </div>
 
                               <Divider style={{ margin: '8px 0' }} />
@@ -656,10 +736,10 @@ export default function CustomerListPage() {
       <Modal
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Avatar style={{ backgroundColor: '#1890ff' }} icon={<TeamOutlined />} />
+            <Avatar style={{ backgroundColor: '#0ea5e9' }} icon={<TeamOutlined />} />
             <div>
-              <div style={{ fontSize: 16, fontWeight: 700 }}>{detailData?.name}</div>
-              <div style={{ fontSize: 12, fontWeight: 400, color: '#8c8c8c' }}>Mã KH: {detailData?.code}</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>{fixVietnamese(detailData?.name)}</div>
+              <div style={{ fontSize: 12, fontWeight: 400, color: '#94a3b8' }}>Mã KH: {detailData?.code}</div>
             </div>
           </div>
         }

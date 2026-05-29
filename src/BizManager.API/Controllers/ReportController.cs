@@ -42,8 +42,8 @@ public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailSer
             .Where(c => c.Create_Date >= yearStart && c.Create_Date < yearEnd)
             .SumAsync(c => (decimal?)c.Total) ?? 0;
 
-        var totalKeywords  = await legacy.TDataForSeoKeywords.CountAsync();
-        var top10Keywords  = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 10);
+        var totalKeywords  = await legacy.TSeoKeywords.CountAsync();
+        var top10Keywords  = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index <= 10);
         var totalArticles  = await legacy.TSeoBaiViets.CountAsync();
         var publishedArticles = await legacy.TSeoBaiViets.CountAsync(a => a.Status == 1);
 
@@ -170,21 +170,21 @@ public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailSer
         var yearStart = new DateTime(year, 1, 1);
         var yearEnd   = yearStart.AddYears(1);
 
-        // Keyword ranking tiers using TDataForSeoKeywords.Rank_Current
+        // Keyword ranking tiers using TSEO_Keyword.Current_Index
         var keywordTiers = new[]
         {
-            new { tier = "Top 3",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 3) },
-            new { tier = "4–10",    count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 4  && k.Rank_Current <= 10) },
-            new { tier = "11–20",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 11 && k.Rank_Current <= 20) },
-            new { tier = "21–50",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 21 && k.Rank_Current <= 50) },
-            new { tier = "51–100",  count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 51 && k.Rank_Current <= 100) },
-            new { tier = "Không xếp hạng", count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current == null || k.Rank_Current > 100) },
+            new { tier = "Top 3",   count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index <= 3) },
+            new { tier = "4–10",    count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 4  && k.Current_Index <= 10) },
+            new { tier = "11–20",   count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 11 && k.Current_Index <= 20) },
+            new { tier = "21–50",   count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 21 && k.Current_Index <= 50) },
+            new { tier = "51–100",  count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 51 && k.Current_Index <= 100) },
+            new { tier = "Không xếp hạng", count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index == null || k.Current_Index > 100) },
         };
 
-        // Keyword by status (string field)
-        var keywordByStatus = await legacy.TDataForSeoKeywords
-            .GroupBy(k => k.Status ?? "Unknown")
-            .Select(g => new { status = g.Key, count = g.Count() })
+        // Keyword by status (int: 0=Inactive,1=Active)
+        var keywordByStatus = await legacy.TSeoKeywords
+            .GroupBy(k => k.Status)
+            .Select(g => new { status = g.Key == 1 ? "Active" : "Inactive", count = g.Count() })
             .ToListAsync();
 
         // Articles by status (int: 0=Draft,1=Published,2=Review)
@@ -197,7 +197,7 @@ public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailSer
         var monthlyArticlesRaw = await legacy.TSeoBaiViets
             .Where(a => a.Create_Date >= yearStart && a.Create_Date < yearEnd)
             .GroupBy(a => a.Create_Date!.Value.Month)
-            .Select(g => new { month = g.Key, total = g.Count(), ai = g.Count(a => a.Str1 == "ai-generated") })
+            .Select(g => new { month = g.Key, total = g.Count(), ai = 0 })
             .ToListAsync();
 
         var monthlyArticles = Enumerable.Range(1, 12).Select(m =>
@@ -206,12 +206,12 @@ public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailSer
             return new { month = $"T{m}", total = found?.total ?? 0, ai = found?.ai ?? 0 };
         });
 
-        // Top keywords by rank (best = lowest rank number)
-        var topKeywords = await legacy.TDataForSeoKeywords
-            .Where(k => k.Rank_Current != null)
-            .OrderBy(k => k.Rank_Current)
+        // Top keywords by rank
+        var topKeywords = await legacy.TSeoKeywords
+            .Where(k => k.Current_Index != null)
+            .OrderBy(k => k.Current_Index)
             .Take(10)
-            .Select(k => new { keyword = k.Keyword, ranking = k.Rank_Current, status = k.Status })
+            .Select(k => new { keyword = k.Keyword, ranking = k.Current_Index, status = k.Status == 1 ? "Active" : "Inactive" })
             .ToListAsync();
 
         return Ok(new
@@ -527,8 +527,8 @@ public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailSer
         var activeContracts    = await legacy.TContracts.CountAsync(c => c.Status == 1);
         var totalContractValue = await legacy.TContracts.Where(c => c.Status == 1).SumAsync(c => (decimal?)c.Total) ?? 0;
         var periodContractValue = await legacy.TContracts.Where(c => c.Create_Date >= period.Start && c.Create_Date < period.End).SumAsync(c => (decimal?)c.Total) ?? 0;
-        var totalKeywords      = await legacy.TDataForSeoKeywords.CountAsync();
-        var top10Keywords      = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 10);
+        var totalKeywords      = await legacy.TSeoKeywords.CountAsync();
+        var top10Keywords      = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index <= 10);
 
         return $"""
             <div class="section">
@@ -634,19 +634,19 @@ public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailSer
     {
         var keywordTiers = new[]
         {
-            new { tier = "Top 3",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 3) },
-            new { tier = "4–10",    count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 4 && k.Rank_Current <= 10) },
-            new { tier = "11–20",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 11 && k.Rank_Current <= 20) },
-            new { tier = "21–50",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 21 && k.Rank_Current <= 50) },
-            new { tier = "51–100",  count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 51 && k.Rank_Current <= 100) },
-            new { tier = "Không xếp hạng", count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current == null || k.Rank_Current > 100) },
+            new { tier = "Top 3",   count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index <= 3) },
+            new { tier = "4–10",    count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 4 && k.Current_Index <= 10) },
+            new { tier = "11–20",   count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 11 && k.Current_Index <= 20) },
+            new { tier = "21–50",   count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 21 && k.Current_Index <= 50) },
+            new { tier = "51–100",  count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index >= 51 && k.Current_Index <= 100) },
+            new { tier = "Không xếp hạng", count = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index == null || k.Current_Index > 100) },
         };
 
-        var topKeywords = await legacy.TDataForSeoKeywords
-            .Where(k => k.Rank_Current != null)
-            .OrderBy(k => k.Rank_Current)
+        var topKeywords = await legacy.TSeoKeywords
+            .Where(k => k.Current_Index != null)
+            .OrderBy(k => k.Current_Index)
             .Take(10)
-            .Select(k => new { k.Keyword, ranking = k.Rank_Current })
+            .Select(k => new { k.Keyword, ranking = k.Current_Index })
             .ToListAsync();
 
         var tierRows = keywordTiers.Select(x => $"<tr><td>{x.tier}</td><td style='text-align:right'>{x.count:N0}</td></tr>");

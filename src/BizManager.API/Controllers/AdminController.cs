@@ -18,6 +18,7 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
 {
     private static readonly Guid AdminRoleId = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly Guid StaffRoleId = Guid.Parse("00000000-0000-0000-0000-000000000003");
+    private static readonly Guid PortalRoleId = Guid.Parse("00000000-0000-0000-0000-000000000004");
 
     [HttpGet("permissions/catalog")]
     [RequirePermission("admin.role.view")]
@@ -43,7 +44,7 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
     [HttpGet("my-permissions")]
     public IActionResult GetMyPermissions()
     {
-        var role = User.FindFirstValue("role") ?? "Staff";
+        var role = User.FindFirstValue("role") ?? User.FindFirstValue(ClaimTypes.Role) ?? "Staff";
         var permissions = role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
             ? PermissionCatalog.AllActionCodes
             : PermissionCatalog.AllActionCodes.Where(p => !p.StartsWith("admin.", StringComparison.OrdinalIgnoreCase));
@@ -60,6 +61,8 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
             .GroupBy(u => u.IS_ADMIN == true)
             .Select(g => new { IsAdmin = g.Key, Count = g.Count() })
             .ToListAsync();
+        var portalCount = await legacy.TCustomers.AsNoTracking()
+            .CountAsync(c => c.Login_UserName != null && c.Login_UserName != "");
 
         var adminCount = users.FirstOrDefault(x => x.IsAdmin)?.Count ?? 0;
         var staffCount = users.FirstOrDefault(x => !x.IsAdmin)?.Count ?? 0;
@@ -88,6 +91,16 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
                     .Where(x => !x.StartsWith("admin.", StringComparison.OrdinalIgnoreCase))
                     .OrderBy(x => x)
                     .ToList()
+            },
+            new
+            {
+                Id = PortalRoleId,
+                Name = "Portal",
+                Description = "Mapped from AppClean.TCustomer Login_UserName/Login_Password",
+                CreatedAt = (DateTime?)null,
+                ModifiedAt = (DateTime?)null,
+                userCount = portalCount,
+                permissions = new List<string>()
             }
         });
     }
@@ -133,13 +146,12 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var query = legacy.TUsers.AsNoTracking().AsQueryable();
-
         if (portalOnly == true)
         {
-            return Ok(new { total = 0, page, pageSize, items = Array.Empty<object>() });
+            return await GetPortalUsers(search, status, page, pageSize);
         }
 
+        var query = legacy.TUsers.AsNoTracking().AsQueryable();
         if (portalOnly == false)
         {
             query = query.Where(u => u.DELETED == null || u.DELETED == false);
@@ -179,6 +191,11 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
     [RequirePermission("admin.user.create")]
     public async Task<IActionResult> CreateUser([FromBody] UserCreateDto dto)
     {
+        if (dto.CustomerId.HasValue)
+        {
+            return await CreatePortalUser(dto);
+        }
+
         var username = dto.Username.Trim();
         if (await legacy.TUsers.AnyAsync(u => u.USER_NAME == username))
         {
@@ -207,6 +224,11 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
     [RequirePermission("admin.user.edit")]
     public async Task<IActionResult> UpdateUser(Guid id, [FromBody] UserUpdateDto dto)
     {
+        if (TryGetPortalCustomerId(id, out var portalCustomerId))
+        {
+            return await UpdatePortalUser(portalCustomerId, dto);
+        }
+
         var legacyId = LegacyIdFromStableUserId(id);
         var user = await legacy.TUsers.FirstOrDefaultAsync(u => u.ID == legacyId);
         if (user is null) return NotFound();
@@ -231,6 +253,21 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
     [RequirePermission("admin.user.edit")]
     public async Task<IActionResult> UpdateUserStatus(Guid id, [FromBody] UserStatusUpdateDto dto)
     {
+        if (TryGetPortalCustomerId(id, out var portalCustomerId))
+        {
+            var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == portalCustomerId);
+            if (customer is null) return NotFound();
+
+            if (dto.Status == UserStatus.Inactive)
+            {
+                customer.Login_UserName = null;
+                customer.Login_Password = null;
+            }
+
+            await legacy.SaveChangesAsync();
+            return Ok(new { id, status = dto.Status.ToString() });
+        }
+
         var legacyId = LegacyIdFromStableUserId(id);
         var user = await legacy.TUsers.FirstOrDefaultAsync(u => u.ID == legacyId);
         if (user is null) return NotFound();
@@ -249,6 +286,17 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         if (CurrentUserId() == id)
         {
             return BadRequest(new { message = "Khong the xoa tai khoan dang dang nhap." });
+        }
+
+        if (TryGetPortalCustomerId(id, out var portalCustomerId))
+        {
+            var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == portalCustomerId);
+            if (customer is null) return NotFound();
+
+            customer.Login_UserName = null;
+            customer.Login_Password = null;
+            await legacy.SaveChangesAsync();
+            return NoContent();
         }
 
         var legacyId = LegacyIdFromStableUserId(id);
@@ -283,9 +331,113 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
             status = isDeleted ? UserStatus.Inactive.ToString() : UserStatus.Active.ToString(),
             RoleId = isAdmin ? AdminRoleId : StaffRoleId,
             roleName = isAdmin ? "Admin" : "Staff",
-            customerId = (Guid?)null,
+            customerId = (long?)null,
             customerName = (string?)null,
             CreatedAt = (DateTime?)null,
+            ModifiedAt = (DateTime?)null
+        };
+    }
+
+    private async Task<IActionResult> GetPortalUsers(string? search, string? status, int page, int pageSize)
+    {
+        var query = legacy.TCustomers.AsNoTracking()
+            .Where(c => c.Login_UserName != null && c.Login_UserName != "");
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            query = query.Where(c =>
+                c.CustomerName.Contains(s) ||
+                (c.CustomerCode != null && c.CustomerCode.Contains(s)) ||
+                (c.Email != null && c.Email.Contains(s)) ||
+                (c.Phone != null && c.Phone.Contains(s)) ||
+                (c.Login_UserName != null && c.Login_UserName.Contains(s)));
+        }
+
+        if (Enum.TryParse<UserStatus>(status, out var statusEnum) && statusEnum == UserStatus.Inactive)
+        {
+            query = legacy.TCustomers.AsNoTracking()
+                .Where(c => c.Login_UserName == null || c.Login_UserName == "");
+        }
+
+        var total = await query.CountAsync();
+        var rows = await query
+            .OrderBy(c => c.CustomerName)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        var items = rows.Select(ToPortalUserResponse).ToList();
+        return Ok(new { total, page, pageSize, items });
+    }
+
+    private async Task<IActionResult> CreatePortalUser(UserCreateDto dto)
+    {
+        if (!dto.CustomerId.HasValue)
+        {
+            return BadRequest(new { message = "Can chon khach hang de tao tai khoan portal." });
+        }
+
+        var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == dto.CustomerId.Value);
+        if (customer is null) return BadRequest(new { message = "Khach hang khong ton tai trong AppClean.TCustomer." });
+
+        var username = dto.Username.Trim();
+        if (await legacy.TCustomers.AnyAsync(c => c.CustomerID != customer.CustomerID && c.Login_UserName == username))
+        {
+            return BadRequest(new { message = "Username portal da ton tai trong AppClean.TCustomer." });
+        }
+
+        customer.Login_UserName = username;
+        customer.Login_Password = dto.Password;
+        await legacy.SaveChangesAsync();
+
+        var id = CreatePortalUserId(customer.CustomerID);
+        return CreatedAtAction(nameof(GetUsers), new { id }, new { id });
+    }
+
+    private async Task<IActionResult> UpdatePortalUser(long customerId, UserUpdateDto dto)
+    {
+        var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == customerId);
+        if (customer is null) return NotFound();
+
+        if (dto.CustomerId.HasValue && dto.CustomerId.Value != customerId)
+        {
+            var target = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == dto.CustomerId.Value);
+            if (target is null) return BadRequest(new { message = "Khach hang khong ton tai trong AppClean.TCustomer." });
+
+            target.Login_UserName = customer.Login_UserName;
+            target.Login_Password = string.IsNullOrWhiteSpace(dto.Password) ? customer.Login_Password : dto.Password;
+            customer.Login_UserName = null;
+            customer.Login_Password = null;
+        }
+        else if (!string.IsNullOrWhiteSpace(dto.Password))
+        {
+            customer.Login_Password = dto.Password;
+        }
+
+        await legacy.SaveChangesAsync();
+        return NoContent();
+    }
+
+    private static object ToPortalUserResponse(TCustomer customer)
+    {
+        return new
+        {
+            Id = CreatePortalUserId(customer.CustomerID),
+            Username = customer.Login_UserName ?? string.Empty,
+            Email = customer.Email ?? string.Empty,
+            FullName = customer.ContactName ?? customer.CustomerName,
+            Phone = customer.ContactPhone ?? customer.Phone,
+            Department = (string?)null,
+            Position = "Customer Portal",
+            AvatarUrl = (string?)null,
+            LastLoginAt = (DateTime?)null,
+            status = UserStatus.Active.ToString(),
+            RoleId = PortalRoleId,
+            roleName = "Portal",
+            customerId = customer.CustomerID,
+            customerName = customer.CustomerName,
+            CreatedAt = customer.RegDate,
             ModifiedAt = (DateTime?)null
         };
     }
@@ -324,6 +476,21 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
     {
         return BitConverter.ToInt32(id.ToByteArray(), 0);
     }
+
+    private static Guid CreatePortalUserId(long customerId)
+    {
+        var bytes = new byte[16];
+        BitConverter.GetBytes(customerId).CopyTo(bytes, 0);
+        bytes[15] = 0x7f;
+        return new Guid(bytes);
+    }
+
+    private static bool TryGetPortalCustomerId(Guid id, out long customerId)
+    {
+        var bytes = id.ToByteArray();
+        customerId = bytes[15] == 0x7f ? BitConverter.ToInt64(bytes, 0) : 0;
+        return bytes[15] == 0x7f;
+    }
 }
 
 public sealed record RoleUpsertDto(string Name, string? Description, List<string>? Permissions);
@@ -339,7 +506,7 @@ public sealed record UserCreateDto(
     string? Position,
     Guid RoleId,
     UserStatus Status,
-    Guid? CustomerId);
+    long? CustomerId);
 
 public sealed record UserUpdateDto(
     string Email,
@@ -350,6 +517,6 @@ public sealed record UserUpdateDto(
     string? Position,
     Guid RoleId,
     UserStatus Status,
-    Guid? CustomerId);
+    long? CustomerId);
 
 public sealed record UserStatusUpdateDto(UserStatus Status);
