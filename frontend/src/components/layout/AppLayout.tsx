@@ -56,11 +56,10 @@ interface SubItem {
 }
 
 const TOP_MODULES: TopModule[] = [
-  { key: '/dashboard', icon: <DashboardOutlined />,        label: 'Tổng quan' },
   { key: 'crm',        icon: <TeamOutlined />,              label: 'CRM', defaultPath: '/customers' },
   { key: 'projects',   icon: <ProjectOutlined />,           label: 'Dự án', defaultPath: '/admin/projects' },
   { key: 'tickets',    icon: <CustomerServiceOutlined />,   label: 'Hỗ trợ', defaultPath: '/admin/tickets' },
-  { key: 'seo',        icon: <GlobalOutlined />,            label: 'SEO', defaultPath: '/seo/keywords' },
+  { key: 'seo',        icon: <GlobalOutlined />,            label: 'SEO', defaultPath: '/seo/overview' },
   { key: 'reports',    icon: <BarChartOutlined />,          label: 'Báo cáo', defaultPath: '/reports/overview' },
   { key: 'admin',      icon: <SafetyCertificateOutlined />, label: 'Quản trị', defaultPath: '/admin/permissions' },
 ]
@@ -79,6 +78,7 @@ const SUB_MENUS: Record<string, SubItem[]> = {
     { key: '/follow-ups', icon: <FieldTimeOutlined />,   label: 'Công việc' },
   ],
   seo: [
+    { key: '/seo/overview', icon: <DashboardOutlined />, label: 'Tổng quan' },
     { key: '/seo/keywords', icon: <SearchOutlined />,    label: 'Từ khóa' },
     { key: '/seo/articles', icon: <FileTextOutlined />,  label: 'Bài viết' },
   ],
@@ -109,7 +109,7 @@ function getActiveModule(pathname: string, isPortal: boolean): string {
   if (pathname.startsWith('/admin/projects')) return 'projects'
   if (pathname.startsWith('/admin/tickets'))  return 'tickets'
   if (pathname.startsWith('/admin'))      return 'admin'
-  return '/dashboard'
+  return 'seo'
 }
 
 function resolveAvatarUrl(url?: string | null) {
@@ -347,9 +347,9 @@ export default function AppLayout() {
         {/* Logo */}
         <div
           className="app-shell-logo"
-          onClick={() => navigate('/dashboard')}
+          onClick={() => navigate('/seo/overview')}
           role="button"
-          aria-label="Về Dashboard"
+          aria-label="Về SEO"
           style={{
             display: 'flex',
             alignItems: 'center',
