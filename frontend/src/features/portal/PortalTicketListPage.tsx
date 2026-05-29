@@ -213,7 +213,7 @@ export default function PortalTicketListPage() {
         open={!!detailTicketId}
         onClose={() => setDetailTicketId(null)}
         width={560}
-        destroyOnClose
+        destroyOnHidden
       >
         {detailLoading ? (
           <div style={{ padding: 40, textAlign: 'center' }}><Spin size="large" /></div>

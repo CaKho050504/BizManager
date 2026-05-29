@@ -577,7 +577,7 @@ export default function AdminPermissionPage() {
         cancelText="Hủy"
         confirmLoading={userMutation.isPending}
         width={740}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={userForm}
@@ -710,7 +710,7 @@ export default function AdminPermissionPage() {
         cancelText="Hủy"
         confirmLoading={roleMutation.isPending}
         width={1000}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={roleForm}

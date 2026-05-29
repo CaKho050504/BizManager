@@ -275,7 +275,7 @@ export default function TicketListPage() {
         open={!!detailTicketId}
         onClose={() => setDetailTicketId(null)}
         width={600}
-        destroyOnClose
+        destroyOnHidden
         extra={
           detailData && (
             <Select

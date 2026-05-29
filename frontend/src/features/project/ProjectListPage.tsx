@@ -445,7 +445,7 @@ export default function ProjectListPage() {
         okText={selectedProjectId ? 'Lưu thay đổi' : 'Tạo dự án'}
         cancelText="Hủy"
         confirmLoading={upsertMutation.isPending}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={form}

@@ -967,7 +967,7 @@ function SendReportModal({ open, year, onClose }: { open: boolean; year: number;
       title={<><MailOutlined style={{ marginRight: 8, color: '#1677ff' }} />Gửi báo cáo qua email</>}
       footer={null}
       width={720}
-      destroyOnClose
+      destroyOnHidden
     >
       <Tabs
         items={[

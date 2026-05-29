@@ -274,7 +274,7 @@ export default function PortalContractListPage() {
             </Space>
           )
         }
-        destroyOnClose
+        destroyOnHidden
         extra={
           detailContract?.status === 'Draft' && (
             <Button type="primary" size="small" icon={<EditOutlined />}

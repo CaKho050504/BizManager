@@ -164,7 +164,7 @@ export default function PortalProjectListPage() {
         open={!!detailProjectId}
         onClose={() => setDetailProjectId(null)}
         width={560}
-        destroyOnClose
+        destroyOnHidden
       >
         {detailLoading ? (
           <div style={{ padding: 40, textAlign: 'center' }}><Spin size="large" /></div>

@@ -512,7 +512,7 @@ export default function ContractPage() {
         okButtonProps={{ loading: saveMutation.isPending }}
         cancelText="Hủy"
         width={720}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={form}

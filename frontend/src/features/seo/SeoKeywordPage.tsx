@@ -459,7 +459,7 @@ export default function SeoKeywordPage() {
         okText={editing ? 'Cập nhật' : 'Thêm'}
         confirmLoading={saveMutation.isPending}
         width={700}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={values => saveMutation.mutate(values)} style={{ marginTop: 8 }}>
           <Form.Item name="keyword" label="Từ khóa" rules={[{ required: true, message: 'Nhập từ khóa' }]}>

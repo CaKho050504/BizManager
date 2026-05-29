@@ -153,7 +153,7 @@ export default function SignatureModal({ open, contractCode, defaultSignedBy, on
         </Space>
       }
       width={560}
-      destroyOnClose
+      destroyOnHidden
     >
       <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
         <div style={{ display: 'flex', gap: 12 }}>
