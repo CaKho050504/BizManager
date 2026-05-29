@@ -17,6 +17,7 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
     public DbSet<TSeoBaiViet> TSeoBaiViets => Set<TSeoBaiViet>();
     public DbSet<TSeoCategoryBaiViet> TSeoCategoryBaiViets => Set<TSeoCategoryBaiViet>();
     public DbSet<TSeoKeyword> TSeoKeywords => Set<TSeoKeyword>();
+    public DbSet<TLogWeb> TLogWebs => Set<TLogWeb>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -73,6 +74,12 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
             e.ToTable("TSEO_Keyword");
             e.HasKey(x => x.ID_Keyword);
             e.Property(x => x.Chi_Phi).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<TLogWeb>(e =>
+        {
+            e.ToTable("TLog_Web");
+            e.HasKey(x => x.ID);
         });
     }
 }

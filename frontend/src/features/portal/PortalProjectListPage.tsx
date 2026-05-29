@@ -196,12 +196,12 @@ export default function PortalProjectListPage() {
 
             {/* Project Tasks Timeline */}
             <div style={{ flex: 1, overflowY: 'auto', paddingRight: 8 }}>
-              {detailData.tasks.length === 0 ? (
+              {(detailData.tasks ?? []).length === 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Dự án chưa khởi tạo các công việc bàn giao công khai." />
               ) : (
                 <Timeline
                   mode="left"
-                  items={detailData.tasks.map(t => {
+                  items={(detailData.tasks ?? []).map(t => {
                     const statusConfig = TASK_STATUS_DEFS[t.status]
                     return {
                       key: t.id,

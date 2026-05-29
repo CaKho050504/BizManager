@@ -21,7 +21,7 @@ const { TextArea } = Input
 interface EmployeeOption { id: number; fullName: string }
 
 interface ProjectTask {
-  id: number
+  id: string
   title: string
   description?: string
   assignedEmployeeId?: number
@@ -61,7 +61,7 @@ export default function ProjectBoardPage() {
   const [form] = Form.useForm()
 
   const [upsertOpen, setUpsertOpen] = useState(false)
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null)
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
 
   // Tải chi tiết dự án & tasks
   const { data: project, isLoading } = useQuery({
@@ -92,7 +92,7 @@ export default function ProjectBoardPage() {
   })
 
   const updateStatusMutation = useMutation({
-    mutationFn: ({ taskId, status }: { taskId: number; status: string }) =>
+    mutationFn: ({ taskId, status }: { taskId: string; status: string }) =>
       api.patch(`/projects/${id}/tasks/${taskId}/status`, { status }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
@@ -101,7 +101,7 @@ export default function ProjectBoardPage() {
   })
 
   const deleteTaskMutation = useMutation({
-    mutationFn: (taskId: number) => api.delete(`/projects/${id}/tasks/${taskId}`),
+    mutationFn: (taskId: string) => api.delete(`/projects/${id}/tasks/${taskId}`),
     onSuccess: () => {
       message.success('Đã xóa công việc.')
       queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
@@ -110,7 +110,7 @@ export default function ProjectBoardPage() {
   })
 
   // Drag and Drop
-  const handleDragStart = (e: React.DragEvent, taskId: number) => {
+  const handleDragStart = (e: React.DragEvent, taskId: string) => {
     e.dataTransfer.setData('taskId', String(taskId))
   }
 
@@ -118,7 +118,7 @@ export default function ProjectBoardPage() {
     e.preventDefault()
     const taskIdStr = e.dataTransfer.getData('taskId')
     if (taskIdStr) {
-      updateStatusMutation.mutate({ taskId: Number(taskIdStr), status: newStatus })
+      updateStatusMutation.mutate({ taskId: taskIdStr, status: newStatus })
     }
   }
 
@@ -131,7 +131,7 @@ export default function ProjectBoardPage() {
     setUpsertOpen(true)
   }
 
-  const handleDeleteClick = (taskId: number) => {
+  const handleDeleteClick = (taskId: string) => {
     Modal.confirm({
       title: 'Xác nhận xóa',
       content: 'Bạn có chắc muốn xóa công việc này? Thân nhân/Khách hàng sẽ không thể thấy công việc này nữa.',
@@ -182,7 +182,7 @@ export default function ProjectBoardPage() {
           </Col>
           <Col xs={24} sm={6}>
             <div style={{ fontSize: 12, color: '#8c8c8c' }}>Tiến độ chung</div>
-            <Progress percent={project.progress} size="small" />
+            <Progress percent={project.progress ?? 0} size="small" />
           </Col>
         </Row>
       </Card>
@@ -190,7 +190,7 @@ export default function ProjectBoardPage() {
       {/* Kanban Board Row */}
       <Row gutter={[12, 12]} style={{ overflowX: 'auto', flexWrap: 'nowrap', paddingBottom: 10, minHeight: 'calc(100vh - 290px)' }}>
         {TASK_STATUS_DEFS.map(statusCol => {
-          const colTasks = project.tasks.filter(t => t.status === statusCol.value)
+          const colTasks = (project.tasks ?? []).filter(t => t.status === statusCol.value)
           return (
             <Col key={statusCol.value} style={{ minWidth: 280, maxWidth: 350, flex: 1 }}
               onDragOver={e => e.preventDefault()}

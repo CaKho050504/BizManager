@@ -32,47 +32,84 @@ public class AuthController(
                 u.USER_HASH == hash &&
                 (u.DELETED == null || u.DELETED == false));
 
-        if (legacyUser == null)
+        if (legacyUser != null)
         {
-            logger.LogWarning("Login failed for username {Username} from {RemoteIp}",
-                username, HttpContext.Connection.RemoteIpAddress);
-            return Unauthorized(new { message = "Username or password is incorrect." });
+            logger.LogInformation("Login succeeded for user {UserId} ({Username})", legacyUser.ID, legacyUser.USER_NAME);
+            var fullName = $"{legacyUser.FIRST_NAME} {legacyUser.LAST_NAME}".Trim();
+            var role = legacyUser.IS_ADMIN == true ? "Admin" : "Staff";
+            var tempUser = new User
+            {
+                Id = CreateStableUserId(legacyUser.ID),
+                Username = legacyUser.USER_NAME ?? string.Empty,
+                FullName = string.IsNullOrWhiteSpace(fullName) ? legacyUser.USER_NAME ?? "User" : fullName,
+                Email = string.Empty,
+                PasswordHash = string.Empty,
+                Status = UserStatus.Active,
+                CreatedBy = "AppClean",
+                Role = new Role { Name = role }
+            };
+            var accessToken = jwtService.GenerateAccessToken(tempUser);
+            var refreshToken = jwtService.GenerateRefreshToken();
+            return Ok(new
+            {
+                accessToken,
+                refreshToken,
+                user = new
+                {
+                    id = legacyUser.ID,
+                    fullName = tempUser.FullName,
+                    email = (string?)null,
+                    phone = (string?)null,
+                    avatarUrl = (string?)null,
+                    role,
+                    customerId = (long?)null
+                }
+            });
         }
 
-        logger.LogInformation("Login succeeded for user {UserId} ({Username})", legacyUser.ID, legacyUser.USER_NAME);
+        // Kiểm tra tài khoản khách hàng portal
+        var customer = await legacyDb.TCustomers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c =>
+                c.Login_UserName == username &&
+                c.Login_Password == req.Password &&
+                c.Login_UserName != null && c.Login_UserName != "");
 
-        var fullName = $"{legacyUser.FIRST_NAME} {legacyUser.LAST_NAME}".Trim();
-        var role = legacyUser.IS_ADMIN == true ? "Admin" : "Staff";
-        var tempUser = new User
+        if (customer != null)
         {
-            Id = CreateStableUserId(legacyUser.ID),
-            Username = legacyUser.USER_NAME ?? string.Empty,
-            FullName = string.IsNullOrWhiteSpace(fullName) ? legacyUser.USER_NAME ?? "User" : fullName,
-            Email = string.Empty,
-            PasswordHash = string.Empty,
-            Status = UserStatus.Active,
-            CreatedBy = "AppClean",
-            Role = new Role { Name = role }
-        };
-
-        var accessToken = jwtService.GenerateAccessToken(tempUser);
-        var refreshToken = jwtService.GenerateRefreshToken();
-
-        return Ok(new
-        {
-            accessToken,
-            refreshToken,
-            user = new
+            logger.LogInformation("Portal login succeeded for customer {CustomerId} ({Username})", customer.CustomerID, username);
+            var portalUser = new User
             {
-                id = legacyUser.ID,
-                fullName = tempUser.FullName,
-                email = (string?)null,
-                phone = (string?)null,
-                avatarUrl = (string?)null,
-                role,
-                customerId = (Guid?)null
-            }
-        });
+                Id = CreatePortalUserId(customer.CustomerID),
+                Username = username,
+                FullName = customer.ContactName ?? customer.CustomerName,
+                Email = customer.Email ?? string.Empty,
+                PasswordHash = string.Empty,
+                Status = UserStatus.Active,
+                CreatedBy = "portal",
+                Role = new Role { Name = "Customer" }
+            };
+            var accessToken = jwtService.GenerateAccessToken(portalUser);
+            var refreshToken = jwtService.GenerateRefreshToken();
+            return Ok(new
+            {
+                accessToken,
+                refreshToken,
+                user = new
+                {
+                    id = customer.CustomerID,
+                    fullName = portalUser.FullName,
+                    email = customer.Email,
+                    phone = customer.ContactPhone ?? customer.Phone,
+                    avatarUrl = (string?)null,
+                    role = "Customer",
+                    customerId = customer.CustomerID
+                }
+            });
+        }
+
+        logger.LogWarning("Login failed for username {Username} from {RemoteIp}", username, HttpContext.Connection.RemoteIpAddress);
+        return Unauthorized(new { message = "Tên đăng nhập hoặc mật khẩu không đúng." });
     }
 
     [HttpGet("google/login")]
@@ -112,6 +149,14 @@ public class AuthController(
     {
         var bytes = new byte[16];
         BitConverter.GetBytes(legacyUserId).CopyTo(bytes, 0);
+        return new Guid(bytes);
+    }
+
+    private static Guid CreatePortalUserId(long customerId)
+    {
+        var bytes = new byte[16];
+        BitConverter.GetBytes(customerId).CopyTo(bytes, 0);
+        bytes[15] = 0x7f;
         return new Guid(bytes);
     }
 }

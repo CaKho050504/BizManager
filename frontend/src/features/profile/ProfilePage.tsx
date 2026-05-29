@@ -2,19 +2,8 @@ import { CameraOutlined, LockOutlined, SaveOutlined, UserOutlined } from '@ant-d
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  App,
-  Avatar,
-  Button,
-  Card,
-  Col,
-  Divider,
-  Input,
-  Menu,
-  Row,
-  Space,
-  Typography,
-  Upload,
-  theme,
+  Alert, App, Avatar, Button, Card, Col,
+  Divider, Input, Menu, Row, Space, Typography, Upload, theme,
 } from 'antd'
 import type { UploadProps } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
@@ -28,10 +17,11 @@ const { Text, Title } = Typography
 interface ProfileUser {
   id: number
   fullName: string
-  email: string
+  email?: string | null
   phone?: string | null
   role: string
   avatarUrl?: string | null
+  isLegacy?: boolean
 }
 
 const vietnamPhoneRegex = /^(0|\+84)(3|5|7|8|9)\d{8}$/
@@ -47,13 +37,7 @@ const profileSchema = z.object({
 const passwordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu cũ'),
-    newPassword: z
-      .string()
-      .min(8, 'Mật khẩu mới tối thiểu 8 ký tự')
-      .regex(/[A-Z]/, 'Cần ít nhất 1 chữ hoa')
-      .regex(/[a-z]/, 'Cần ít nhất 1 chữ thường')
-      .regex(/\d/, 'Cần ít nhất 1 chữ số')
-      .regex(/[^A-Za-z0-9]/, 'Cần ít nhất 1 ký tự đặc biệt'),
+    newPassword: z.string().min(6, 'Mật khẩu mới tối thiểu 6 ký tự'),
     confirmPassword: z.string().min(1, 'Vui lòng xác nhận mật khẩu mới'),
   })
   .refine((data) => data.newPassword !== data.currentPassword, {
@@ -135,11 +119,13 @@ export default function ProfilePage() {
   const updateProfileMutation = useMutation({
     mutationFn: (data: ProfileForm) => api.put('/profile', data).then((r) => r.data as ProfileUser),
     onSuccess: (updated) => {
-      updateUser(updated)
+      updateUser({ fullName: updated.fullName, phone: updated.phone, avatarUrl: updated.avatarUrl })
       queryClient.setQueryData(profileQueryKey, updated)
       queryClient.invalidateQueries({ queryKey: profileQueryKey })
       message.success('Đã lưu thay đổi')
     },
+    onError: (err: { response?: { data?: { message?: string } } }) =>
+      message.error(err.response?.data?.message ?? 'Lưu thất bại'),
   })
 
   const changePasswordMutation = useMutation({
@@ -150,8 +136,10 @@ export default function ProfilePage() {
       }),
     onSuccess: () => {
       passwordForm.reset()
-      message.success('Đã đổi mật khẩu')
+      message.success('Đổi mật khẩu thành công!')
     },
+    onError: (err: { response?: { data?: { message?: string } } }) =>
+      message.error(err.response?.data?.message ?? 'Đổi mật khẩu thất bại'),
   })
 
   const avatarMutation = useMutation({
@@ -161,7 +149,7 @@ export default function ProfilePage() {
       return api.post('/profile/avatar', formData).then((r) => r.data as ProfileUser)
     },
     onSuccess: (updated) => {
-      updateUser(updated)
+      updateUser({ fullName: updated.fullName, phone: updated.phone, avatarUrl: updated.avatarUrl })
       queryClient.setQueryData(profileQueryKey, updated)
       queryClient.invalidateQueries({ queryKey: profileQueryKey })
       message.success('Đã cập nhật avatar')
@@ -225,7 +213,7 @@ export default function ProfilePage() {
           {activeTab === 'info' ? (
             <Card title="Thông tin cá nhân" style={{ borderRadius: 12 }}>
               <form onSubmit={profileForm.handleSubmit((data) => updateProfileMutation.mutate(data))}>
-                <Row gutter={[16, 8]}>
+                <Row gutter={[16, 12]}>
                   <Col xs={24} md={12}>
                     <Controller
                       control={profileForm.control}
@@ -243,7 +231,12 @@ export default function ProfilePage() {
                   <Col xs={24} md={12}>
                     <div className="profile-form-item">
                       <Text strong>Email</Text>
-                      <Input value={profile?.email ?? ''} size="large" disabled />
+                      <Input
+                        value={profile?.email ?? ''}
+                        size="large"
+                        disabled
+                        placeholder={profile?.isLegacy ? 'Tài khoản nội bộ không có email' : 'Chưa cập nhật'}
+                      />
                     </div>
                   </Col>
 
@@ -256,15 +249,22 @@ export default function ProfilePage() {
                           <Text strong>Số điện thoại</Text>
                           <Input
                             {...field}
+                            value={field.value ?? ''}
                             size="large"
                             placeholder="Chưa cập nhật"
                             status={fieldState.error ? 'error' : ''}
-                            className={!field.value ? 'profile-muted-placeholder' : undefined}
                           />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
                       )}
                     />
+                  </Col>
+
+                  <Col xs={24} md={12}>
+                    <div className="profile-form-item">
+                      <Text strong>Vai trò</Text>
+                      <Input value={profile?.role ?? ''} size="large" disabled />
+                    </div>
                   </Col>
                 </Row>
 
@@ -281,16 +281,30 @@ export default function ProfilePage() {
             </Card>
           ) : (
             <Card title="Bảo mật & Mật khẩu" style={{ borderRadius: 12 }}>
+              {profile?.isLegacy && (
+                <Alert
+                  type="info"
+                  showIcon
+                  message="Tài khoản nội bộ (AppClean)"
+                  description="Mật khẩu được lưu trong hệ thống AppClean. Nhập đúng mật khẩu hiện tại để đổi."
+                  style={{ marginBottom: 20, borderRadius: 8 }}
+                />
+              )}
               <form onSubmit={passwordForm.handleSubmit((data) => changePasswordMutation.mutate(data))}>
-                <Row gutter={[16, 8]}>
+                <Row gutter={[16, 12]}>
                   <Col xs={24} md={12}>
                     <Controller
                       control={passwordForm.control}
                       name="currentPassword"
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
-                          <Text strong>Mật khẩu cũ</Text>
-                          <Input.Password {...field} size="large" status={fieldState.error ? 'error' : ''} />
+                          <Text strong>Mật khẩu hiện tại</Text>
+                          <Input.Password
+                            {...field}
+                            size="large"
+                            placeholder="Nhập mật khẩu hiện tại"
+                            status={fieldState.error ? 'error' : ''}
+                          />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
                       )}
@@ -304,7 +318,12 @@ export default function ProfilePage() {
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
                           <Text strong>Mật khẩu mới</Text>
-                          <Input.Password {...field} size="large" status={fieldState.error ? 'error' : ''} />
+                          <Input.Password
+                            {...field}
+                            size="large"
+                            placeholder="Tối thiểu 6 ký tự"
+                            status={fieldState.error ? 'error' : ''}
+                          />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
                       )}
@@ -318,7 +337,12 @@ export default function ProfilePage() {
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
                           <Text strong>Xác nhận mật khẩu mới</Text>
-                          <Input.Password {...field} size="large" status={fieldState.error ? 'error' : ''} />
+                          <Input.Password
+                            {...field}
+                            size="large"
+                            placeholder="Nhập lại mật khẩu mới"
+                            status={fieldState.error ? 'error' : ''}
+                          />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
                       )}

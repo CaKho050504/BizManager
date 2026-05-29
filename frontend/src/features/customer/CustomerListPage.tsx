@@ -10,6 +10,7 @@ import {
   PhoneOutlined, MailOutlined, TeamOutlined, FilterOutlined, ClearOutlined,
   FileTextOutlined, EllipsisOutlined, GlobalOutlined, InfoCircleOutlined,
   InteractionOutlined, FieldTimeOutlined, HistoryOutlined, QuestionCircleOutlined,
+  UserAddOutlined, KeyOutlined, UserDeleteOutlined,
 } from '@ant-design/icons'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
@@ -38,6 +39,7 @@ interface Customer {
   id: number
   code: string
   name: string
+  loginUsername?: string
   shortName?: string
   phone?: string
   phone2?: string
@@ -145,6 +147,36 @@ export default function CustomerListPage() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
   const [detailCustomerId, setDetailCustomerId]     = useState<number | null>(null)
   const [tourOpen, setTourOpen]                     = useState(false)
+
+  const [accountModalOpen, setAccountModalOpen]     = useState(false)
+  const [accountCustomer, setAccountCustomer]       = useState<{ id: number; name: string; username?: string } | null>(null)
+  const [accountForm] = Form.useForm()
+
+  const upsertAccountMutation = useMutation({
+    mutationFn: ({ id, username, password }: { id: number; username: string; password: string }) =>
+      api.post(`/customers/${id}/account`, { username, password }).then(r => r.data),
+    onSuccess: () => {
+      message.success('Lưu tài khoản thành công')
+      setAccountModalOpen(false)
+      queryClient.invalidateQueries({ queryKey: ['customers'] })
+    },
+    onError: (err: any) => message.error(err?.response?.data?.message ?? 'Lỗi khi lưu tài khoản'),
+  })
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: (id: number) => api.delete(`/customers/${id}/account`),
+    onSuccess: () => {
+      message.success('Đã xóa tài khoản')
+      queryClient.invalidateQueries({ queryKey: ['customers'] })
+    },
+    onError: () => message.error('Lỗi khi xóa tài khoản'),
+  })
+
+  function openAccountModal(record: Customer & { loginUsername?: string }) {
+    setAccountCustomer({ id: record.id, name: record.name, username: record.loginUsername })
+    accountForm.setFieldsValue({ username: record.loginUsername ?? '', password: '' })
+    setAccountModalOpen(true)
+  }
 
   useEffect(() => {
     const isTourDone = localStorage.getItem('biz-crm-tour-done')
@@ -340,7 +372,39 @@ export default function CustomerListPage() {
       },
     },
     {
-      title: 'Hành động', key: 'action', width: 140, align: 'right' as const,
+      title: 'Tài khoản', key: 'account', width: 140,
+      render: (_: unknown, record: Customer) => {
+        if (record.loginUsername) {
+          return (
+            <Space size={4}>
+              <Tag color="green" icon={<KeyOutlined />} style={{ margin: 0 }}>{record.loginUsername}</Tag>
+              <Tooltip title="Đổi mật khẩu">
+                <Button size="small" type="text" icon={<EditOutlined />} style={{ color: '#8b5cf6' }}
+                  onClick={() => openAccountModal(record)} />
+              </Tooltip>
+              <Tooltip title="Xóa tài khoản">
+                <Button size="small" type="text" danger icon={<UserDeleteOutlined />}
+                  onClick={() => Modal.confirm({
+                    title: 'Xóa tài khoản?',
+                    content: `Xóa tài khoản "${record.loginUsername}" của ${record.name}?`,
+                    okText: 'Xóa', okType: 'danger', cancelText: 'Hủy',
+                    onOk: () => deleteAccountMutation.mutate(record.id),
+                  })} />
+              </Tooltip>
+            </Space>
+          )
+        }
+        return (
+          <Tooltip title="Tạo tài khoản đăng nhập">
+            <Button size="small" icon={<UserAddOutlined />} onClick={() => openAccountModal(record)}>
+              Tạo TK
+            </Button>
+          </Tooltip>
+        )
+      },
+    },
+    {
+      title: 'Hành động', key: 'action', width: 120, align: 'right' as const,
       render: (_: unknown, record: Customer) => (
         <Space size={4}>
           <Tooltip title="Xem chi tiết">
@@ -874,15 +938,15 @@ export default function CustomerListPage() {
                 </Form>
               </Card>
 
-              <Text strong style={{ fontSize: 14 }}><HistoryOutlined /> Lịch sử hoạt động ({detailData.activities.length})</Text>
+              <Text strong style={{ fontSize: 14 }}><HistoryOutlined /> Lịch sử hoạt động ({(detailData.activities ?? []).length})</Text>
               <div style={{ maxHeight: 350, overflowY: 'auto', paddingRight: 8, marginTop: 12 }}>
-                {detailData.activities.length === 0 ? (
+                {(detailData.activities ?? []).length === 0 ? (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa ghi nhận cuộc tư vấn nào cho khách hàng này." />
                 ) : (
                   <Timeline
                     mode="left"
                     style={{ marginTop: 8 }}
-                    items={detailData.activities.map(act => {
+                    items={(detailData.activities ?? []).map(act => {
                       const typeIcon = ACTIVITY_TYPES.find(t => t.value === act.activityType)?.icon ?? <FileTextOutlined />
                       return {
                         key: act.id,
@@ -933,6 +997,46 @@ export default function CustomerListPage() {
         }}
         steps={tourSteps}
       />
+
+      {/* Modal tài khoản khách hàng */}
+      <Modal
+        title={accountCustomer?.username ? `Đổi mật khẩu — ${accountCustomer.name}` : `Tạo tài khoản — ${accountCustomer?.name}`}
+        open={accountModalOpen}
+        onCancel={() => setAccountModalOpen(false)}
+        onOk={() => accountForm.submit()}
+        okText="Lưu"
+        cancelText="Hủy"
+        confirmLoading={upsertAccountMutation.isPending}
+        destroyOnClose
+      >
+        <Form
+          form={accountForm}
+          layout="vertical"
+          onFinish={(values) => {
+            if (!accountCustomer) return
+            // Khi đổi mật khẩu, lấy username từ accountCustomer (không phụ thuộc form field bị disabled)
+            const username = accountCustomer.username ?? values.username
+            upsertAccountMutation.mutate({ id: accountCustomer.id, username, password: values.password })
+          }}
+        >
+          {accountCustomer?.username ? (
+            <div style={{ marginBottom: 16, padding: '8px 12px', background: '#f0f9ff', borderRadius: 6, border: '1px solid #bae0ff' }}>
+              <KeyOutlined style={{ color: '#0ea5e9', marginRight: 8 }} />
+              Tên đăng nhập: <strong>{accountCustomer.username}</strong>
+            </div>
+          ) : (
+            <Form.Item label="Tên đăng nhập" name="username"
+              rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' }, { min: 3, message: 'Tối thiểu 3 ký tự' }]}>
+              <Input prefix={<UserAddOutlined />} placeholder="username" />
+            </Form.Item>
+          )}
+          <Form.Item label={accountCustomer?.username ? 'Mật khẩu mới' : 'Mật khẩu'}
+            name="password"
+            rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }, { min: 6, message: 'Tối thiểu 6 ký tự' }]}>
+            <Input.Password placeholder="Nhập mật khẩu mới" autoFocus={!!accountCustomer?.username} />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   )
 }

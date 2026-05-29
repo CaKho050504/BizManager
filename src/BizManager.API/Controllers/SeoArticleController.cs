@@ -31,25 +31,43 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
 
     [HttpGet]
     public async Task<IActionResult> GetList(
-        [FromQuery] string? search,
-        [FromQuery] string? status,
-        [FromQuery] int? keywordId,
-        [FromQuery] string? sortBy,
-        [FromQuery] string? sortDir,
+        [FromQuery] string?   search,
+        [FromQuery] string?   status,
+        [FromQuery] int?      keywordId,
+        [FromQuery] int?      customerId,   // lọc theo khách hàng
+        [FromQuery] string?   sortBy,
+        [FromQuery] string?   sortDir,
         [FromQuery] DateTime? createdFrom,
         [FromQuery] DateTime? createdTo,
-        [FromQuery] int page = 1,
+        [FromQuery] int page     = 1,
         [FromQuery] int pageSize = 20)
     {
-        page = Math.Max(page, 1);
+        page     = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
+        // Nếu lọc theo khách hàng, lấy danh sách keyword IDs của họ trước
+        List<int>? allowedKeywordIds = null;
+        if (customerId.HasValue)
+        {
+            var projectIds = await legacy.TProjects.AsNoTracking()
+                .Where(p => p.CustomerID == customerId.Value)
+                .Select(p => p.ProjectID)
+                .ToListAsync();
+            allowedKeywordIds = await legacy.TSeoKeywords.AsNoTracking()
+                .Where(k => k.SEO_ID.HasValue && projectIds.Contains(k.SEO_ID.Value))
+                .Select(k => k.ID_Keyword)
+                .ToListAsync();
+        }
+
         var q = legacy.TSeoBaiViets.AsNoTracking().AsQueryable();
+
+        if (allowedKeywordIds != null)
+            q = q.Where(a => a.ID_Keyword.HasValue && allowedKeywordIds.Contains(a.ID_Keyword.Value));
 
         if (!string.IsNullOrWhiteSpace(search))
             q = q.Where(a =>
                 (a.Title != null && a.Title.Contains(search)) ||
-                (a.Content != null && a.Content.Contains(search)) ||
+                (a.MetaTitle != null && a.MetaTitle.Contains(search)) ||
                 (a.MetaDescription != null && a.MetaDescription.Contains(search)));
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -63,35 +81,93 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
 
         if (createdFrom.HasValue)
             q = q.Where(a => a.Create_Date >= createdFrom.Value.Date);
-
         if (createdTo.HasValue)
             q = q.Where(a => a.Create_Date < createdTo.Value.Date.AddDays(1));
 
-        var descending = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        var desc = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase);
         q = sortBy?.ToLowerInvariant() switch
         {
-            "title" => descending ? q.OrderByDescending(a => a.Title) : q.OrderBy(a => a.Title),
-            _ => descending ? q.OrderByDescending(a => a.Create_Date) : q.OrderBy(a => a.Create_Date),
+            "title"  => desc ? q.OrderByDescending(a => a.Title)       : q.OrderBy(a => a.Title),
+            "status" => desc ? q.OrderByDescending(a => a.Status)      : q.OrderBy(a => a.Status),
+            _        => desc ? q.OrderByDescending(a => a.Create_Date) : q.OrderBy(a => a.Create_Date),
         };
 
-        var total = await q.CountAsync();
-        var items = await q
+        var total    = await q.CountAsync();
+        var rawItems = await q
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(a => new
             {
+                a.ID_BaiViet, a.Title, a.Status, a.Create_Date,
+                a.Finish_Date, a.Link_Detail, a.MetaTitle, a.MetaDescription,
+                a.ID_Keyword, a.StaffID,
+            })
+            .ToListAsync();
+
+        // Ghép keyword + customer để hiển thị
+        var kwIds = rawItems.Where(a => a.ID_Keyword.HasValue).Select(a => a.ID_Keyword!.Value).Distinct().ToList();
+        var keywords = await legacy.TSeoKeywords.AsNoTracking()
+            .Where(k => kwIds.Contains(k.ID_Keyword))
+            .Select(k => new { k.ID_Keyword, k.Keyword, k.SEO_ID })
+            .ToListAsync();
+
+        var seoIds = keywords.Where(k => k.SEO_ID.HasValue).Select(k => k.SEO_ID!.Value).Distinct().ToList();
+        var projects = await legacy.TProjects.AsNoTracking()
+            .Where(p => seoIds.Contains(p.ProjectID))
+            .Select(p => new { p.ProjectID, p.Name, p.CustomerID })
+            .ToListAsync();
+
+        var custIds2 = projects.Where(p => p.CustomerID.HasValue).Select(p => (long)p.CustomerID!.Value).Distinct().ToList();
+        var customers = await legacy.TCustomers.AsNoTracking()
+            .Where(c => custIds2.Contains(c.CustomerID))
+            .Select(c => new { c.CustomerID, c.CustomerName })
+            .ToListAsync();
+
+        var kwMap   = keywords.ToDictionary(k => k.ID_Keyword);
+        var projMap = projects.ToDictionary(p => p.ProjectID);
+        var custMap = customers.ToDictionary(c => c.CustomerID);
+
+        // Lấy thêm content để đếm wordCount và check aiGenerated
+        var itemIds = rawItems.Select(x => x.ID_BaiViet).ToList();
+        var contents = await legacy.TSeoBaiViets.AsNoTracking()
+            .Where(a => itemIds.Contains(a.ID_BaiViet))
+            .Select(a => new { a.ID_BaiViet, a.Content, a.Str1 })
+            .ToListAsync();
+        var contentMap = contents.ToDictionary(c => c.ID_BaiViet);
+
+        static int CountWords(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 0;
+            return text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
+        }
+
+        var items = rawItems.Select(a =>
+        {
+            kwMap.TryGetValue(a.ID_Keyword ?? -1, out var kw);
+            projMap.TryGetValue(kw?.SEO_ID ?? -1, out var proj);
+            custMap.TryGetValue(proj?.CustomerID.HasValue == true ? (long)proj.CustomerID!.Value : -1, out var cust);
+            contentMap.TryGetValue(a.ID_BaiViet, out var cnt);
+            return new
+            {
                 id              = a.ID_BaiViet,
                 title           = a.Title,
-                status          = a.Status == 1 ? "Published" : a.Status == 2 ? "Review" : "Draft",
+                statusLabel     = a.Status == 3 ? "Đã đăng" : a.Status == 2 ? "Chờ duyệt" : a.Status == 1 ? "Đang làm" : "Nháp",
+                status          = a.Status,
                 createdAt       = a.Create_Date,
                 publishedAt     = a.Finish_Date,
                 url             = a.Link_Detail,
                 metaTitle       = a.MetaTitle,
                 metaDescription = a.MetaDescription,
                 keywordId       = a.ID_Keyword,
+                keywordName     = kw?.Keyword,
+                projectName     = proj?.Name,
+                customerName    = cust?.CustomerName,
+                customerId      = proj?.CustomerID,
                 staffId         = a.StaffID,
-            })
-            .ToListAsync();
+                wordCount       = CountWords(cnt?.Content),
+                aiGenerated     = cnt?.Str1 == "ai-generated",
+            };
+        }).ToList();
 
         return Ok(new { total, page, pageSize, items });
     }

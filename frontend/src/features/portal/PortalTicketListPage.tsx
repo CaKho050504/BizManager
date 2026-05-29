@@ -236,10 +236,10 @@ export default function PortalTicketListPage() {
 
             {/* Comments Area (Chat bubbles) */}
             <div style={{ flex: 1, overflowY: 'auto', paddingRight: 8, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {detailData.comments.length === 0 ? (
+              {(detailData.comments ?? []).length === 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Yêu cầu đang chờ nhân viên tiếp nhận phản hồi." />
               ) : (
-                detailData.comments.map(c => {
+                (detailData.comments ?? []).map(c => {
                   const isCustomer = c.isCustomerReply
                   return (
                     <div key={c.id} style={{

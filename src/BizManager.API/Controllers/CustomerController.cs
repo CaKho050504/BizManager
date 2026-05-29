@@ -70,13 +70,14 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
                 note         = c.Note,
                 regDate      = c.RegDate,
                 statusInt    = c.Status,
+                loginUsername = c.Login_UserName,
             })
             .ToListAsync();
 
         var mapped = items.Select(c => new
         {
             c.id, c.code, c.name, c.phone, c.email, c.address, c.taxCode,
-            c.representative, c.source, c.note, c.regDate,
+            c.representative, c.source, c.note, c.regDate, c.loginUsername,
             status = MapCustomerStatus(c.statusInt),
         });
 
@@ -240,6 +241,60 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
         return Ok(new { total, page, pageSize, items, overdueCount, todayCount });
     }
 
+    // ── Tài khoản khách hàng ──────────────────────────────────────────────────
+
+    [HttpGet("{id:long}/account")]
+    [RequirePermission("customer.view")]
+    public async Task<IActionResult> GetAccount(long id)
+    {
+        var customer = await legacy.TCustomers.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.CustomerID == id);
+        if (customer == null) return NotFound();
+
+        return Ok(new
+        {
+            hasAccount = !string.IsNullOrWhiteSpace(customer.Login_UserName),
+            username = customer.Login_UserName,
+            customerName = customer.CustomerName,
+        });
+    }
+
+    [HttpPost("{id:long}/account")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> UpsertAccount(long id, [FromBody] CustomerAccountDto dto)
+    {
+        var customer = await legacy.TCustomers.FindAsync(id);
+        if (customer == null) return NotFound();
+
+        var username = dto.Username.Trim();
+        var duplicate = await legacy.TCustomers.AnyAsync(c =>
+            c.CustomerID != id &&
+            c.Login_UserName == username &&
+            c.Login_UserName != null && c.Login_UserName != "");
+        if (duplicate)
+            return BadRequest(new { message = $"Tên đăng nhập '{username}' đã được dùng cho khách hàng khác." });
+
+        customer.Login_UserName = username;
+        customer.Login_Password = dto.Password;
+        await legacy.SaveChangesAsync();
+
+        return Ok(new { username = customer.Login_UserName });
+    }
+
+    [HttpDelete("{id:long}/account")]
+    [RequirePermission("customer.edit")]
+    public async Task<IActionResult> DeleteAccount(long id)
+    {
+        var customer = await legacy.TCustomers.FindAsync(id);
+        if (customer == null) return NotFound();
+
+        customer.Login_UserName = null;
+        customer.Login_Password = null;
+        await legacy.SaveChangesAsync();
+
+        return NoContent();
+    }
+
     [HttpDelete("/api/follow-ups/{activityId:guid}/dismiss")]
     [RequirePermission("customer.edit")]
     public async Task<IActionResult> DismissFollowUp(Guid activityId)
@@ -255,6 +310,8 @@ public class CustomerController(AppDbContext db, LegacyDbContext legacy) : Contr
 }
 
 // ── DTOs ───────────────────────────────────────────────────────────────────────
+
+public record CustomerAccountDto(string Username, string Password);
 
 public record LegacyCustomerUpsertDto(
     string Name,
