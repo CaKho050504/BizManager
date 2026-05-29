@@ -34,26 +34,32 @@ interface SeoArticle {
   title: string
   content?: string
   metaDescription?: string
+  metaTitle?: string
   metaKeywords?: string
   slug?: string
   featuredImageUrl?: string
   wordCount: number
   readTimeMinutes?: number
-  status: ArticleStatus
+  viewCount?: number
+  status: ArticleStatus | number
+  statusLabel?: string
   aiGenerated: boolean
   aiModel?: string
   aiPrompt?: string
-  viewCount?: number
   publishedAt?: string
   reviewNote?: string
-  keywordId?: string
-  categoryId?: string
-  keyword: SeoKeyword
+  keywordId?: number
+  keywordName?: string
+  customerName?: string
+  customerId?: number
+  projectName?: string
+  keyword?: SeoKeyword
   category?: SeoCategory | null
   createdAt: string
   createdBy?: string
   modifiedAt?: string
   modifiedBy?: string
+  url?: string
 }
 
 interface ArticleFormValues {
@@ -97,13 +103,6 @@ const statusColor: Record<ArticleStatus, string> = {
   Archived:  'warning',
 }
 
-// Pill badge styles for article status
-const statusPillStyle: Record<ArticleStatus, React.CSSProperties> = {
-  Draft:     { background: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' },
-  Review:    { background: '#dbeafe', color: '#1d4ed8', border: '1px solid #bfdbfe' },
-  Published: { background: '#d1fae5', color: '#065f46', border: '1px solid #a7f3d0' },
-  Archived:  { background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a' },
-}
 
 const statusLabel: Record<ArticleStatus, string> = {
   Draft: 'Nháp',
@@ -163,6 +162,7 @@ export default function SeoArticlePage() {
   const [viewing, setViewing] = useState<SeoArticle | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [generateOpen, setGenerateOpen] = useState(false)
+  const [genCustomerId, setGenCustomerId] = useState<number | undefined>()
   const [newKeywordName, setNewKeywordName] = useState('')
   const [newCategoryName, setNewCategoryName] = useState('')
   const [uploadingMedia, setUploadingMedia] = useState(false)
@@ -239,6 +239,20 @@ export default function SeoArticlePage() {
     }
     return (keywordsData?.items ?? []).map(k => ({ value: k.id, label: k.keyword }))
   }, [formCustomerId, customerKeywords, keywordsData])
+
+  // Keywords cho Generate modal
+  const { data: genKeywords = [] } = useQuery({
+    queryKey: ['keywords-by-customer-gen', genCustomerId],
+    queryFn:  () => api.get(`/seo/keywords/by-customer/${genCustomerId}`).then(r => r.data as { id: number; keyword: string; projectName?: string }[]),
+    enabled:  !!genCustomerId,
+    staleTime: 60_000,
+  })
+
+  const genKeywordOptions = useMemo(() => {
+    if (genCustomerId && genKeywords.length > 0)
+      return genKeywords.map(k => ({ value: String(k.id), label: k.projectName ? `${k.keyword} [${k.projectName}]` : k.keyword }))
+    return (keywordsData?.items ?? []).map(k => ({ value: String(k.id), label: k.keyword }))
+  }, [genCustomerId, genKeywords, keywordsData])
 
   const createCategoryQuick = async () => {
     const name = newCategoryName.trim()
@@ -363,19 +377,27 @@ export default function SeoArticlePage() {
   }
 
   const openEdit = async (record: SeoArticle) => {
+    // Dùng dữ liệu list đã có + load full content
     const { data: full } = await api.get<SeoArticle>(`/seo/articles/${record.id}`)
-    setEditing(full)
+    setEditing({ ...full, keywordName: record.keywordName, customerName: record.customerName, customerId: record.customerId })
+
+    // Set customer để load đúng keyword dropdown
+    if (record.customerId) setFormCustomerId(record.customerId)
+
+    const statusStr = typeof full.status === 'number'
+      ? (['Draft','Draft','Review','Published'][full.status] ?? 'Draft')
+      : full.status
+
     form.setFieldsValue({
-      title: full.title,
-      content: full.content ?? '',
+      title:           full.title,
+      content:         full.content ?? '',
       metaDescription: full.metaDescription,
-      metaKeywords: full.metaKeywords,
-      slug: full.slug,
+      metaKeywords:    full.metaKeywords,
+      slug:            full.slug,
       featuredImageUrl: full.featuredImageUrl,
-      status: full.status,
-      reviewNote: full.reviewNote,
-      keywordId: full.keywordId ?? full.keyword?.id,
-      categoryId: full.categoryId ?? full.category?.id,
+      status:          statusStr as ArticleStatus,
+      reviewNote:      full.reviewNote,
+      keywordId:       full.keywordId != null ? String(full.keywordId) : undefined,
     })
     setModalOpen(true)
   }
@@ -389,57 +411,44 @@ export default function SeoArticlePage() {
     },
     {
       title: 'Tiêu đề',
-      dataIndex: 'title',
-      render: (value, record) => (
-        <Space direction="vertical" size={2}>
-          <strong style={{ color: '#0f172a', lineHeight: 1.4 }}>{value}</strong>
-          {record.slug && (
-            <span style={{ color: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}>/{record.slug}</span>
+      render: (_v: unknown, record: SeoArticle) => (
+        <div>
+          <div style={{ fontWeight: 700, color: '#0f172a', lineHeight: 1.4 }}>{record.title}</div>
+          {(record.keywordName || record.customerName) && (
+            <div style={{ marginTop: 3, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {record.keywordName && <Tag color="blue" style={{ borderRadius: 20, fontSize: 11 }}>{record.keywordName}</Tag>}
+              {record.customerName && <Tag color="geekblue" style={{ borderRadius: 20, fontSize: 11 }}>{record.customerName}</Tag>}
+            </div>
           )}
           {record.metaDescription && (
-            <span style={{ color: '#64748b', fontSize: 12, display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+            <div style={{ color: '#64748b', fontSize: 11, marginTop: 2,
+              display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden' }}>
               {record.metaDescription}
-            </span>
+            </div>
           )}
-        </Space>
+        </div>
       ),
     },
     {
-      title: 'Từ khóa', dataIndex: ['keyword', 'keyword'], width: 180,
-      render: v => v ? <Tag color="blue" style={{ borderRadius: 20 }}>{v}</Tag> : <span style={{ color: '#cbd5e1' }}>–</span>,
+      title: 'Số từ', dataIndex: 'wordCount', width: 80, align: 'right' as const,
+      render: (v: number) => <span style={{ fontWeight: 600, color: '#0f172a' }}>{v > 0 ? v.toLocaleString() : '–'}</span>,
     },
     {
-      title: 'Nhóm', dataIndex: ['category', 'name'], width: 150,
-      render: v => v ? <Tag color="purple" style={{ borderRadius: 20 }}>{v}</Tag> : <span style={{ color: '#cbd5e1' }}>–</span>,
-    },
-    {
-      title: 'Số từ', dataIndex: 'wordCount', width: 90, align: 'right',
-      render: v => <span style={{ fontWeight: 600, color: '#0f172a' }}>{v > 0 ? v.toLocaleString() : '–'}</span>,
-    },
-    {
-      title: 'AI',
-      dataIndex: 'aiGenerated',
-      width: 70, align: 'center',
+      title: 'AI', dataIndex: 'aiGenerated', width: 60, align: 'center' as const,
       render: (v: boolean) => v
         ? <Tag color="purple" style={{ borderRadius: 20, fontSize: 10, fontWeight: 700 }}>AI</Tag>
         : null,
     },
     {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      width: 130,
-      render: (v: ArticleStatus) => (
-        <span style={{
-          ...statusPillStyle[v],
-          padding: '3px 12px',
-          borderRadius: 20,
-          fontSize: 12,
-          fontWeight: 600,
-          display: 'inline-block',
-        }}>
-          {statusLabel[v]}
-        </span>
-      ),
+      title: 'Trạng thái', dataIndex: 'statusLabel', width: 120,
+      render: (label: string, record: SeoArticle) => {
+        const lbl = label || (typeof record.status === 'number'
+          ? ['Nháp','Đang làm','Chờ duyệt','Đã đăng'][record.status] ?? 'Nháp'
+          : record.status)
+        const color = lbl === 'Đã đăng' ? 'success' : lbl === 'Chờ duyệt' ? 'processing'
+          : lbl === 'Đang làm' ? 'default' : 'default'
+        return <Tag color={color} style={{ borderRadius: 20 }}>{lbl}</Tag>
+      },
     },
     {
       title: '',
@@ -878,23 +887,47 @@ export default function SeoArticlePage() {
       <Modal
         title="Sinh bài viết AI"
         open={generateOpen}
-        onCancel={() => setGenerateOpen(false)}
+        onCancel={() => { setGenerateOpen(false); setGenCustomerId(undefined); generateForm.resetFields() }}
         onOk={() => generateForm.submit()}
-        okText="Sinh bài"
+        okText={generateMutation.isPending ? 'Đang sinh bài...' : 'Sinh bài'}
         confirmLoading={generateMutation.isPending}
+        width={580}
       >
-        <Form form={generateForm} layout="vertical" onFinish={values => generateMutation.mutate(values)}>
-          <Form.Item name="keywordId" label="Từ khóa" rules={[{ required: true, message: 'Chọn từ khóa' }]}>
-            <Select showSearch optionFilterProp="label" options={keywordOptions} />
+        <Form form={generateForm} layout="vertical" onFinish={values => generateMutation.mutate(values)}
+          style={{ marginTop: 8 }}>
+          {/* Bước 1: Chọn khách hàng để lọc từ khóa */}
+          <Form.Item label={<span><UserOutlined style={{ marginRight: 4, color: '#1677ff' }} />Khách hàng <span style={{ color: '#94a3b8', fontSize: 11 }}>(lọc từ khóa)</span></span>}>
+            <Select
+              allowClear showSearch optionFilterProp="label"
+              placeholder="Chọn khách hàng..."
+              value={genCustomerId}
+              onChange={(v: number | undefined) => {
+                setGenCustomerId(v)
+                generateForm.setFieldValue('keywordId', undefined)
+              }}
+              options={customers.map(c => ({ value: c.id, label: c.name }))}
+            />
           </Form.Item>
-          <Form.Item name="categoryId" label="Nhóm">
-            <Select allowClear options={categoryOptions} />
+
+          {/* Bước 2: Chọn từ khóa */}
+          <Form.Item name="keywordId" label={
+            <span>* Từ khóa {genCustomerId
+              ? <Tag color="blue" style={{ fontSize: 10 }}>Theo khách hàng</Tag>
+              : <Tag style={{ fontSize: 10 }}>Tất cả</Tag>}
+            </span>
+          } rules={[{ required: true, message: 'Vui lòng chọn từ khóa' }]}>
+            <Select showSearch optionFilterProp="label"
+              placeholder="Chọn từ khóa..."
+              options={genKeywordOptions} />
           </Form.Item>
-          <Form.Item name="title" label="Tiêu đề">
-            <Input placeholder="Bỏ trống để dùng từ khóa làm tiêu đề" />
+
+          <Form.Item name="title" label="Tiêu đề bài viết">
+            <Input placeholder="Bỏ trống → tự dùng từ khóa làm tiêu đề" />
           </Form.Item>
-          <Form.Item name="instructions" label="Yêu cầu thêm">
-            <Input.TextArea rows={4} placeholder="Tone, cấu trúc, sản phẩm cần nhấn mạnh..." />
+
+          <Form.Item name="instructions" label="Yêu cầu thêm cho AI">
+            <Input.TextArea rows={4}
+              placeholder="VD: Viết theo tone chuyên nghiệp, nhấn mạnh giá cả, có phần FAQ..." />
           </Form.Item>
         </Form>
       </Modal>
@@ -916,10 +949,11 @@ export default function SeoArticlePage() {
             <div>
               <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>{detail.title}</Title>
               <Space wrap>
-                <Tag color={statusColor[detail.status]}>{statusLabel[detail.status]}</Tag>
-                {detail.aiGenerated && <Tag color="purple">AI{detail.aiModel ? ` - ${detail.aiModel}` : ''}</Tag>}
-                <Tag>{detail.wordCount} từ</Tag>
-                {detail.readTimeMinutes && <Tag>{detail.readTimeMinutes} phút đọc</Tag>}
+                <Tag color={typeof detail.status === 'string' ? (statusColor[detail.status as ArticleStatus] ?? 'default') : 'default'}>
+                  {detail.statusLabel ?? (typeof detail.status === 'string' ? statusLabel[detail.status as ArticleStatus] ?? detail.status : String(detail.status))}
+                </Tag>
+                {detail.aiGenerated && <Tag color="purple">AI</Tag>}
+                {(detail.wordCount ?? 0) > 0 && <Tag>{detail.wordCount} từ</Tag>}
               </Space>
             </div>
 

@@ -81,16 +81,83 @@ public class ProfileController(AppDbContext db, LegacyDbContext legacy, IWebHost
     [HttpPut]
     public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest req)
     {
-        var user = await GetAppDbUserAsync();
-        if (user is null) return BadRequest(new { message = "Tài khoản này không hỗ trợ chỉnh sửa profile trực tiếp." });
+        var idValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(idValue, out var guid)) return Unauthorized();
 
-        user.FullName = req.FullName.Trim();
-        user.Phone = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim();
-        user.ModifiedAt = DateTime.UtcNow;
-        user.ModifiedBy = user.Username;
-        await db.SaveChangesAsync();
+        // 1. AppDbContext user
+        var dbUser = await db.Users.Include(x => x.Role).FirstOrDefaultAsync(x => x.Id == guid);
+        if (dbUser is not null)
+        {
+            dbUser.FullName = req.FullName.Trim();
+            dbUser.Phone    = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim();
+            dbUser.ModifiedAt = DateTime.UtcNow;
+            dbUser.ModifiedBy = dbUser.Username;
+            await db.SaveChangesAsync();
+            return Ok(ToProfileResponse(dbUser));
+        }
 
-        return Ok(ToProfileResponse(user));
+        // 2. Legacy staff/admin
+        var bytes = guid.ToByteArray();
+        if (bytes[15] != 0x7f)
+        {
+            var legacyId   = BitConverter.ToInt32(bytes, 0);
+            var legacyUser = await legacy.TUsers.FirstOrDefaultAsync(u => u.ID == legacyId);
+            if (legacyUser is null) return NotFound();
+
+            var (firstName, lastName) = SplitName(req.FullName.Trim());
+            legacyUser.FIRST_NAME = firstName;
+            legacyUser.LAST_NAME  = lastName;
+            await legacy.SaveChangesAsync();
+
+            var fullName = $"{legacyUser.FIRST_NAME} {legacyUser.LAST_NAME}".Trim();
+            return Ok(new
+            {
+                Id        = guid,
+                FullName  = fullName,
+                Email     = (string?)null,
+                Phone     = (string?)null,
+                AvatarUrl = (string?)null,
+                role      = legacyUser.IS_ADMIN == true ? "Admin" : "Staff",
+                isLegacy  = true,
+            });
+        }
+
+        // 3. Portal customer — cập nhật CustomerName + Phone
+        if (bytes[15] == 0x7f)
+        {
+            var customerId = BitConverter.ToInt64(bytes, 0);
+            var customer   = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == customerId);
+            if (customer is null) return NotFound();
+
+            customer.CustomerName = req.FullName.Trim();
+            if (!string.IsNullOrWhiteSpace(req.Phone))
+                customer.Phone = req.Phone.Trim();
+            await legacy.SaveChangesAsync();
+
+            return Ok(new
+            {
+                Id        = guid,
+                FullName  = customer.CustomerName,
+                Email     = customer.Email,
+                Phone     = customer.Phone,
+                AvatarUrl = (string?)null,
+                role      = "Customer",
+                isLegacy  = true,
+            });
+        }
+
+        return Unauthorized();
+    }
+
+    private static (string First, string Last) SplitName(string fullName)
+    {
+        var parts = fullName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length switch
+        {
+            0 => ("", ""),
+            1 => (parts[0], ""),
+            _ => (parts[0], parts[1]),
+        };
     }
 
     // ── PUT /api/profile/password ──────────────────────────────────────────────

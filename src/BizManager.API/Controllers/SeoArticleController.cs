@@ -127,11 +127,26 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
         var projMap = projects.ToDictionary(p => p.ProjectID);
         var custMap = customers.ToDictionary(c => c.CustomerID);
 
+        // Lấy thêm content để đếm wordCount và check aiGenerated
+        var itemIds = rawItems.Select(x => x.ID_BaiViet).ToList();
+        var contents = await legacy.TSeoBaiViets.AsNoTracking()
+            .Where(a => itemIds.Contains(a.ID_BaiViet))
+            .Select(a => new { a.ID_BaiViet, a.Content, a.Str1 })
+            .ToListAsync();
+        var contentMap = contents.ToDictionary(c => c.ID_BaiViet);
+
+        static int CountWords(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 0;
+            return text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
+        }
+
         var items = rawItems.Select(a =>
         {
             kwMap.TryGetValue(a.ID_Keyword ?? -1, out var kw);
             projMap.TryGetValue(kw?.SEO_ID ?? -1, out var proj);
             custMap.TryGetValue(proj?.CustomerID.HasValue == true ? (long)proj.CustomerID!.Value : -1, out var cust);
+            contentMap.TryGetValue(a.ID_BaiViet, out var cnt);
             return new
             {
                 id              = a.ID_BaiViet,
@@ -149,6 +164,8 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
                 customerName    = cust?.CustomerName,
                 customerId      = proj?.CustomerID,
                 staffId         = a.StaffID,
+                wordCount       = CountWords(cnt?.Content),
+                aiGenerated     = cnt?.Str1 == "ai-generated",
             };
         }).ToList();
 
