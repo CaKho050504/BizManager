@@ -21,7 +21,7 @@ const { Text, Paragraph } = Typography
 const { TextArea } = Input
 
 interface Customer {
-  id: string
+  id: number
   code: string
   name: string
   shortName?: string
@@ -47,7 +47,7 @@ interface Customer {
 }
 
 interface CustomerContact {
-  id: string
+  id: number
   fullName: string
   title?: string
   department?: string
@@ -58,7 +58,7 @@ interface CustomerContact {
 }
 
 interface CustomerActivity {
-  id: string
+  id: number
   activityType: string
   subject: string
   content?: string
@@ -128,8 +128,8 @@ export default function CustomerListPage() {
   const [page, setPage]                   = useState(1)
   const [pageSize, setPageSize]           = useState(20)
   const [upsertOpen, setUpsertOpen]       = useState(false)
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null)
-  const [detailCustomerId, setDetailCustomerId]     = useState<string | null>(null)
+  const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
+  const [detailCustomerId, setDetailCustomerId]     = useState<number | null>(null)
   const [tourOpen, setTourOpen]                     = useState(false)
 
   useEffect(() => {
@@ -202,7 +202,7 @@ export default function CustomerListPage() {
   })
 
   const updateStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
+    mutationFn: ({ id, status }: { id: number; status: string }) =>
       api.patch(`/customers/${id}/status`, { status }),
     onSuccess: (_, { id, status }) => {
       message.success(`Đã cập nhật trạng thái sang: ${STATUS_DEFS.find(s => s.value === status)?.label}`)
@@ -213,7 +213,7 @@ export default function CustomerListPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/customers/${id}`),
+    mutationFn: (id: number) => api.delete(`/customers/${id}`),
     onSuccess: () => {
       message.success('Xóa khách hàng thành công!')
       queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -232,11 +232,11 @@ export default function CustomerListPage() {
     onError: () => { message.error('Ghi nhận hoạt động thất bại!') },
   })
 
-  const handleDragStart = (e: React.DragEvent, id: string) => e.dataTransfer.setData('customerId', id)
+  const handleDragStart = (e: React.DragEvent, id: number) => e.dataTransfer.setData('customerId', String(id))
   const handleDrop = (e: React.DragEvent, newStatus: string) => {
     e.preventDefault()
-    const id = e.dataTransfer.getData('customerId')
-    if (id) updateStatusMutation.mutate({ id, status: newStatus })
+    const idStr = e.dataTransfer.getData('customerId')
+    if (idStr) updateStatusMutation.mutate({ id: Number(idStr), status: newStatus })
   }
 
   const handleEditClick = (record: Customer) => {
@@ -245,7 +245,7 @@ export default function CustomerListPage() {
     setUpsertOpen(true)
   }
 
-  const handleDeleteClick = (id: string) => {
+  const handleDeleteClick = (id: number) => {
     Modal.confirm({
       title: 'Xác nhận xóa',
       content: 'Bạn có chắc chắn muốn xóa khách hàng này khỏi hệ thống? Hành động này không thể hoàn tác.',

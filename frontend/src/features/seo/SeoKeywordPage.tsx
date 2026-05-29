@@ -17,22 +17,24 @@ import api from '../../lib/axios'
 type KeywordStatus = 'Active' | 'Paused' | 'Archived'
 type SortValue = 'created-desc' | 'created-asc' | 'keyword-asc' | 'keyword-desc'
 
-interface SeoCategory { id: string; name: string; slug: string }
+interface SeoCategory { id: number; name: string; slug: string }
 
 interface SeoKeyword {
-  id: string
+  id: number
   keyword: string
   searchVolume?: number
   difficulty?: number
   currentRanking?: number
+  currentRank?: number
   targetUrl?: string
+  domain?: string
   language?: string
-  priority: number
-  status: KeywordStatus
+  priority?: number
+  status: KeywordStatus | string
   tags?: string
   note?: string
   category?: SeoCategory | null
-  createdAt: string
+  createdAt?: string
 }
 
 interface KeywordFormValues {
@@ -46,13 +48,13 @@ interface KeywordFormValues {
   status?: KeywordStatus
   tags?: string
   note?: string
-  categoryId?: string
+  categoryId?: number
 }
 
 interface AdvancedFilter {
   search: string
   status?: KeywordStatus
-  categoryId?: string
+  categoryId?: number
   minVolume?: number
   maxVolume?: number
   minDifficulty?: number
@@ -88,9 +90,10 @@ const SORT_OPTIONS = [
 const EMPTY_FILTER: AdvancedFilter = { search: '', sort: 'created-desc' }
 
 function countActiveFilters(f: AdvancedFilter) {
-  return [f.status, f.categoryId, f.minVolume, f.maxVolume,
-    f.minDifficulty, f.maxDifficulty, f.minRanking, f.maxRanking,
-  ].filter(v => v != null && v !== '').length
+  const vals: unknown[] = [f.status, f.minVolume, f.maxVolume,
+    f.minDifficulty, f.maxDifficulty, f.minRanking, f.maxRanking]
+  return vals.filter(v => v != null && v !== '').length
+    + (f.categoryId != null ? 1 : 0)
 }
 
 
@@ -175,7 +178,7 @@ export default function SeoKeywordPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/seo/keywords/${id}`),
+    mutationFn: (id: number) => api.delete(`/seo/keywords/${id}`),
     onSuccess: async () => {
       message.success('Đã xóa từ khóa')
       await queryClient.invalidateQueries({ queryKey: ['seo-keywords'] })
@@ -204,15 +207,16 @@ export default function SeoKeywordPage() {
 
   function openEdit(record: SeoKeyword) {
     setEditing(record)
+    const normalized = (record.status.charAt(0).toUpperCase() + record.status.slice(1).toLowerCase()) as KeywordStatus
     form.setFieldsValue({
       keyword:        record.keyword,
       searchVolume:   record.searchVolume,
       difficulty:     record.difficulty,
-      currentRanking: record.currentRanking,
-      targetUrl:      record.targetUrl,
+      currentRanking: record.currentRanking ?? record.currentRank,
+      targetUrl:      record.targetUrl ?? record.domain,
       language:       record.language ?? 'vi',
-      priority:       record.priority,
-      status:         record.status,
+      priority:       record.priority ?? 0,
+      status:         normalized,
       tags:           record.tags,
       note:           record.note,
       categoryId:     record.category?.id,
@@ -240,8 +244,9 @@ export default function SeoKeywordPage() {
     { title: 'Volume', dataIndex: 'searchVolume', width: 100, align: 'right', render: v => v?.toLocaleString('vi') ?? '-' },
     { title: 'Độ khó', dataIndex: 'difficulty', width: 80, align: 'right', render: v => v ?? '-' },
     {
-      title: 'Top', dataIndex: 'currentRanking', width: 80, align: 'right',
-      render: (v?: number) => {
+      title: 'Top', width: 80, align: 'right',
+      render: (_v: unknown, record: SeoKeyword) => {
+        const v = record.currentRanking ?? record.currentRank
         if (v == null) return '-'
         const color = v <= 3 ? 'gold' : v <= 10 ? 'green' : v <= 20 ? 'blue' : 'default'
         return <Tag color={color}>#{v}</Tag>
@@ -249,7 +254,10 @@ export default function SeoKeywordPage() {
     },
     {
       title: 'Trạng thái', dataIndex: 'status', width: 120,
-      render: (v: KeywordStatus) => <Tag color={STATUS_COLOR[v]}>{STATUS_LABEL[v]}</Tag>,
+      render: (v: string) => {
+        const normalized = (v.charAt(0).toUpperCase() + v.slice(1).toLowerCase()) as KeywordStatus
+        return <Tag color={STATUS_COLOR[normalized] ?? 'default'}>{STATUS_LABEL[normalized] ?? v}</Tag>
+      },
     },
     {
       title: '', key: 'action', width: 100,
@@ -498,8 +506,8 @@ export default function SeoKeywordPage() {
 function CategorySelectField({
   value, onChange, categories, onCreated,
 }: {
-  value?: string
-  onChange?: (v?: string) => void
+  value?: number
+  onChange?: (v?: number) => void
   categories: SeoCategory[]
   onCreated: (cat: SeoCategory) => void
 }) {

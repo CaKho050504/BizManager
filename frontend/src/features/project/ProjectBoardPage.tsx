@@ -18,13 +18,13 @@ import dayjs from 'dayjs'
 const { Text, Paragraph } = Typography
 const { TextArea } = Input
 
-interface EmployeeOption { id: string; fullName: string }
+interface EmployeeOption { id: number; fullName: string }
 
 interface ProjectTask {
-  id: string
+  id: number
   title: string
   description?: string
-  assignedEmployeeId?: string
+  assignedEmployeeId?: number
   assignedEmployeeName?: string
   dueDate?: string
   status: string
@@ -33,17 +33,17 @@ interface ProjectTask {
 }
 
 interface ProjectDetail {
-  id: string
+  id: number
   name: string
   description?: string
-  customerId: string
+  customerId: number
   customerName: string
-  contractId?: string
+  contractId?: number
   startDate: string
   endDate: string
   progress: number
-  status: string
-  createdAt: string
+  status: string | number
+  createdAt?: string
   tasks: ProjectTask[]
 }
 
@@ -61,7 +61,7 @@ export default function ProjectBoardPage() {
   const [form] = Form.useForm()
 
   const [upsertOpen, setUpsertOpen] = useState(false)
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null)
 
   // Tải chi tiết dự án & tasks
   const { data: project, isLoading } = useQuery({
@@ -92,7 +92,7 @@ export default function ProjectBoardPage() {
   })
 
   const updateStatusMutation = useMutation({
-    mutationFn: ({ taskId, status }: { taskId: string; status: string }) =>
+    mutationFn: ({ taskId, status }: { taskId: number; status: string }) =>
       api.patch(`/projects/${id}/tasks/${taskId}/status`, { status }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
@@ -101,7 +101,7 @@ export default function ProjectBoardPage() {
   })
 
   const deleteTaskMutation = useMutation({
-    mutationFn: (taskId: string) => api.delete(`/projects/${id}/tasks/${taskId}`),
+    mutationFn: (taskId: number) => api.delete(`/projects/${id}/tasks/${taskId}`),
     onSuccess: () => {
       message.success('Đã xóa công việc.')
       queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
@@ -110,15 +110,15 @@ export default function ProjectBoardPage() {
   })
 
   // Drag and Drop
-  const handleDragStart = (e: React.DragEvent, taskId: string) => {
-    e.dataTransfer.setData('taskId', taskId)
+  const handleDragStart = (e: React.DragEvent, taskId: number) => {
+    e.dataTransfer.setData('taskId', String(taskId))
   }
 
   const handleDrop = (e: React.DragEvent, newStatus: string) => {
     e.preventDefault()
-    const taskId = e.dataTransfer.getData('taskId')
-    if (taskId) {
-      updateStatusMutation.mutate({ taskId, status: newStatus })
+    const taskIdStr = e.dataTransfer.getData('taskId')
+    if (taskIdStr) {
+      updateStatusMutation.mutate({ taskId: Number(taskIdStr), status: newStatus })
     }
   }
 
@@ -131,7 +131,7 @@ export default function ProjectBoardPage() {
     setUpsertOpen(true)
   }
 
-  const handleDeleteClick = (taskId: string) => {
+  const handleDeleteClick = (taskId: number) => {
     Modal.confirm({
       title: 'Xác nhận xóa',
       content: 'Bạn có chắc muốn xóa công việc này? Thân nhân/Khách hàng sẽ không thể thấy công việc này nữa.',

@@ -1,6 +1,5 @@
-using BizManager.Domain.Entities;
-using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
+using BizManager.Infrastructure.Data.Legacy;
 using BizManager.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,14 +11,22 @@ namespace BizManager.API.Controllers;
 [Route("api/contracts")]
 [Authorize]
 [RequirePermission("contract.view")]
-public class ContractController(AppDbContext db) : ControllerBase
+public class ContractController(AppDbContext db, LegacyDbContext legacy) : ControllerBase
 {
+    private static string MapContractStatus(int status) => status switch
+    {
+        1 => "Active",
+        2 => "Expired",
+        3 => "Terminated",
+        0 => "Draft",
+        _ => "Draft",
+    };
+
     [HttpGet]
     public async Task<IActionResult> GetList(
         [FromQuery] string? search,
         [FromQuery] string? status,
-        [FromQuery] Guid? customerId,
-        [FromQuery] Guid? contractTypeId,
+        [FromQuery] long? customerId,
         [FromQuery] DateTime? startFrom,
         [FromQuery] DateTime? startTo,
         [FromQuery] DateTime? endFrom,
@@ -29,210 +36,168 @@ public class ContractController(AppDbContext db) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
-        var q = db.Contracts
-            .Include(c => c.Customer)
-            .Include(c => c.ContractType)
-            .AsQueryable();
+        var q = legacy.TContracts.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
-            q = q.Where(c => c.Code.Contains(s) ||
-                             (c.Name != null && c.Name.Contains(s)) ||
-                             c.Customer.Name.Contains(s));
+            q = q.Where(c => c.ContractCode != null && c.ContractCode.Contains(s));
         }
 
-        if (Enum.TryParse<ContractStatus>(status, out var statusEnum))
-            q = q.Where(c => c.Status == statusEnum);
+        if (!string.IsNullOrWhiteSpace(status) && int.TryParse(status, out var statusInt))
+            q = q.Where(c => c.Status == statusInt);
 
         if (customerId.HasValue)
-            q = q.Where(c => c.CustomerId == customerId);
-
-        if (contractTypeId.HasValue)
-            q = q.Where(c => c.ContractTypeId == contractTypeId);
+            q = q.Where(c => c.CustomerID == customerId.Value);
 
         if (startFrom.HasValue)
-            q = q.Where(c => c.StartDate >= startFrom.Value);
-
+            q = q.Where(c => c.BeginDate >= startFrom.Value);
         if (startTo.HasValue)
-            q = q.Where(c => c.StartDate <= startTo.Value);
+            q = q.Where(c => c.BeginDate <= startTo.Value);
 
         if (endFrom.HasValue)
             q = q.Where(c => c.EndDate >= endFrom.Value);
-
         if (endTo.HasValue)
             q = q.Where(c => c.EndDate <= endTo.Value);
 
         if (minValue.HasValue)
-            q = q.Where(c => c.Value >= minValue);
-
+            q = q.Where(c => c.Total >= minValue.Value);
         if (maxValue.HasValue)
-            q = q.Where(c => c.Value <= maxValue);
+            q = q.Where(c => c.Total <= maxValue.Value);
 
         var total = await q.CountAsync();
         var items = await q
-            .OrderByDescending(c => c.CreatedAt)
+            .OrderByDescending(c => c.Create_Date)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(c => new
             {
-                c.Id,
-                c.Code,
-                c.Name,
-                customerId = c.CustomerId,
-                customerName = c.Customer.Name,
-                contractTypeId = c.ContractTypeId,
-                contractTypeName = c.ContractType.Name,
-                c.StartDate,
-                c.EndDate,
-                c.Value,
-                c.TaxRate,
-                c.TaxAmount,
-                c.TotalValue,
-                c.Currency,
-                status = c.Status.ToString(),
-                c.SignedBy,
-                c.SignedDate,
-                c.SignatureUrl,
-                c.Note,
-                c.CreatedAt,
-                c.ModifiedAt,
+                id          = c.ContractID,
+                code        = c.ContractCode,
+                customerId  = c.CustomerID,
+                totalValue  = c.Total,
+                vat         = c.VAT,
+                valueBefTax = c.ValueBefTax,
+                startDate   = c.BeginDate,
+                endDate     = c.EndDate,
+                signDate    = c.SignDate,
+                domain      = c.Domain,
+                note        = c.Note,
+                statusInt   = c.Status,
+                createDate  = c.Create_Date,
             })
             .ToListAsync();
 
-        return Ok(new { total, items });
+        var mapped = items.Select(c => new
+        {
+            c.id, c.code, c.customerId, c.totalValue, c.vat, c.valueBefTax,
+            c.startDate, c.endDate, c.signDate, c.domain, c.note, c.createDate,
+            status = MapContractStatus(c.statusInt),
+        });
+
+        return Ok(new { total, items = mapped });
     }
 
-    [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetById(Guid id)
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> GetById(int id)
     {
-        var c = await db.Contracts
-            .Include(c => c.Customer)
-            .Include(c => c.ContractType)
-            .FirstOrDefaultAsync(c => c.Id == id);
+        var c = await legacy.TContracts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ContractID == id);
 
         if (c == null) return NotFound();
 
         return Ok(new
         {
-            c.Id,
-            c.Code,
-            c.Name,
-            customerId = c.CustomerId,
-            customerName = c.Customer.Name,
-            contractTypeId = c.ContractTypeId,
-            contractTypeName = c.ContractType.Name,
-            c.StartDate,
-            c.EndDate,
-            c.Value,
-            c.TaxRate,
-            c.TaxAmount,
-            c.TotalValue,
-            c.Currency,
-            status = c.Status.ToString(),
-            c.SignedBy,
-            c.SignedDate,
-            c.SignatureUrl,
-            c.Note,
-            c.CreatedAt,
-            c.ModifiedAt,
+            id          = c.ContractID,
+            code        = c.ContractCode,
+            customerId  = c.CustomerID,
+            totalValue  = c.Total,
+            vat         = c.VAT,
+            valueBefTax = c.ValueBefTax,
+            startDate   = c.BeginDate,
+            endDate     = c.EndDate,
+            expireDate  = c.Expire_Date,
+            signDate    = c.SignDate,
+            domain      = c.Domain,
+            note        = c.Note,
+            createDate  = c.Create_Date,
+            status      = MapContractStatus(c.Status),
         });
     }
 
     [HttpPost]
     [RequirePermission("contract.create")]
-    public async Task<IActionResult> Create([FromBody] ContractUpsertDto dto)
+    public async Task<IActionResult> Create([FromBody] LegacyContractUpsertDto dto)
     {
-        if (!Enum.TryParse<ContractStatus>(dto.Status, out var statusEnum))
-            statusEnum = ContractStatus.Draft;
-
-        var contract = new Contract
+        var contract = new TContract
         {
-            Code           = dto.Code.Trim(),
-            Name           = dto.Name?.Trim(),
-            CustomerId     = dto.CustomerId,
-            ContractTypeId = dto.ContractTypeId,
-            StartDate      = dto.StartDate,
-            EndDate        = dto.EndDate,
-            Value          = dto.Value,
-            TaxRate        = dto.TaxRate,
-            TaxAmount      = dto.TaxRate.HasValue ? Math.Round(dto.Value * dto.TaxRate.Value / 100, 0) : null,
-            TotalValue     = dto.TaxRate.HasValue ? dto.Value + Math.Round(dto.Value * dto.TaxRate.Value / 100, 0) : dto.Value,
-            Currency       = string.IsNullOrWhiteSpace(dto.Currency) ? "VND" : dto.Currency,
-            Status         = statusEnum,
-            SignedBy       = dto.SignedBy?.Trim(),
-            SignedDate     = dto.SignedDate,
-            Note           = dto.Note?.Trim(),
-            CreatedBy      = User.Identity?.Name ?? "system",
+            CustomerID    = dto.CustomerId,
+            ContractCode  = dto.Code.Trim(),
+            ValueBefTax   = dto.ValueBefTax,
+            VAT           = dto.Vat,
+            Total         = dto.TotalValue,
+            BeginDate     = dto.StartDate,
+            EndDate       = dto.EndDate,
+            SignDate       = dto.SignDate,
+            Domain        = dto.Domain?.Trim(),
+            Note          = dto.Note?.Trim(),
+            Status        = dto.StatusInt,
+            Create_Date   = DateTime.UtcNow,
         };
 
-        db.Contracts.Add(contract);
-        await db.SaveChangesAsync();
-        return Ok(new { contract.Id, contract.Code });
+        legacy.TContracts.Add(contract);
+        await legacy.SaveChangesAsync();
+        return Ok(new { id = contract.ContractID, code = contract.ContractCode });
     }
 
-    [HttpPut("{id:guid}")]
+    [HttpPut("{id:int}")]
     [RequirePermission("contract.edit")]
-    public async Task<IActionResult> Update(Guid id, [FromBody] ContractUpsertDto dto)
+    public async Task<IActionResult> Update(int id, [FromBody] LegacyContractUpsertDto dto)
     {
-        var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
+        var contract = await legacy.TContracts.FindAsync(id);
         if (contract == null) return NotFound();
 
-        if (!Enum.TryParse<ContractStatus>(dto.Status, out var statusEnum))
-            statusEnum = contract.Status;
+        contract.CustomerID   = dto.CustomerId;
+        contract.ContractCode = dto.Code.Trim();
+        contract.ValueBefTax  = dto.ValueBefTax;
+        contract.VAT          = dto.Vat;
+        contract.Total        = dto.TotalValue;
+        contract.BeginDate    = dto.StartDate;
+        contract.EndDate      = dto.EndDate;
+        contract.SignDate      = dto.SignDate;
+        contract.Domain       = dto.Domain?.Trim();
+        contract.Note         = dto.Note?.Trim();
+        contract.Status       = dto.StatusInt;
 
-        contract.Code           = dto.Code.Trim();
-        contract.Name           = dto.Name?.Trim();
-        contract.CustomerId     = dto.CustomerId;
-        contract.ContractTypeId = dto.ContractTypeId;
-        contract.StartDate      = dto.StartDate;
-        contract.EndDate        = dto.EndDate;
-        contract.Value          = dto.Value;
-        contract.TaxRate        = dto.TaxRate;
-        contract.TaxAmount      = dto.TaxRate.HasValue ? Math.Round(dto.Value * dto.TaxRate.Value / 100, 0) : null;
-        contract.TotalValue     = dto.TaxRate.HasValue ? dto.Value + Math.Round(dto.Value * dto.TaxRate.Value / 100, 0) : dto.Value;
-        contract.Currency       = string.IsNullOrWhiteSpace(dto.Currency) ? "VND" : dto.Currency;
-        contract.Status         = statusEnum;
-        contract.SignedBy       = dto.SignedBy?.Trim();
-        contract.SignedDate     = dto.SignedDate;
-        contract.Note           = dto.Note?.Trim();
-        contract.ModifiedAt     = DateTime.UtcNow;
-        contract.ModifiedBy     = User.Identity?.Name ?? "system";
-
-        await db.SaveChangesAsync();
-        return Ok(new { contract.Id });
+        await legacy.SaveChangesAsync();
+        return Ok(new { id = contract.ContractID });
     }
 
-    [HttpPatch("{id:guid}/status")]
+    [HttpPatch("{id:int}/status")]
     [RequirePermission("contract.edit")]
-    public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] ContractStatusDto dto)
+    public async Task<IActionResult> UpdateStatus(int id, [FromBody] LegacyContractStatusDto dto)
     {
-        var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
+        var contract = await legacy.TContracts.FindAsync(id);
         if (contract == null) return NotFound();
 
-        if (!Enum.TryParse<ContractStatus>(dto.Status, out var statusEnum))
-            return BadRequest("Trạng thái không hợp lệ");
-
-        contract.Status     = statusEnum;
-        contract.ModifiedAt = DateTime.UtcNow;
-        contract.ModifiedBy = User.Identity?.Name ?? "system";
-
-        await db.SaveChangesAsync();
-        return Ok(new { contract.Id, status = contract.Status.ToString() });
+        contract.Status = dto.StatusInt;
+        await legacy.SaveChangesAsync();
+        return Ok(new { id = contract.ContractID, status = MapContractStatus(contract.Status) });
     }
 
-    [HttpDelete("{id:guid}")]
+    [HttpDelete("{id:int}")]
     [RequirePermission("contract.delete")]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Delete(int id)
     {
-        var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
+        var contract = await legacy.TContracts.FindAsync(id);
         if (contract == null) return NotFound();
 
-        db.Contracts.Remove(contract);
-        await db.SaveChangesAsync();
+        legacy.TContracts.Remove(contract);
+        await legacy.SaveChangesAsync();
         return NoContent();
     }
 
+    // ContractTypes now live in AppDbContext (BizManager-owned lookup)
     [HttpGet("types")]
     public async Task<IActionResult> GetTypes()
     {
@@ -251,11 +216,11 @@ public class ContractController(AppDbContext db) : ControllerBase
         if (await db.ContractTypes.AnyAsync(t => t.Name == name))
             return BadRequest(new { message = "Tên loại hợp đồng đã tồn tại." });
 
-        var type = new ContractType
+        var type = new BizManager.Domain.Entities.ContractType
         {
-            Name = name,
+            Name        = name,
             Description = dto.Description?.Trim(),
-            CreatedBy = User.Identity?.Name ?? "system"
+            CreatedBy   = User.Identity?.Name ?? "system"
         };
         db.ContractTypes.Add(type);
         await db.SaveChangesAsync();
@@ -273,10 +238,10 @@ public class ContractController(AppDbContext db) : ControllerBase
         if (await db.ContractTypes.AnyAsync(t => t.Id != typeId && t.Name == name))
             return BadRequest(new { message = "Tên loại hợp đồng đã tồn tại." });
 
-        type.Name = name;
+        type.Name        = name;
         type.Description = dto.Description?.Trim();
-        type.ModifiedAt = DateTime.UtcNow;
-        type.ModifiedBy = User.Identity?.Name ?? "system";
+        type.ModifiedAt  = DateTime.UtcNow;
+        type.ModifiedBy  = User.Identity?.Name ?? "system";
         await db.SaveChangesAsync();
         return NoContent();
     }
@@ -296,87 +261,25 @@ public class ContractController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync();
         return NoContent();
     }
-
-    [HttpPost("{id:guid}/signature")]
-    [RequirePermission("contract.edit")]
-    public async Task<IActionResult> SaveSignature(Guid id, [FromBody] SaveSignatureDto dto)
-    {
-        var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
-        if (contract == null) return NotFound();
-
-        string signatureUrl;
-
-        if (!string.IsNullOrWhiteSpace(dto.Base64Image))
-        {
-            // Save base64 image to disk
-            var base64Data = dto.Base64Image.Contains(',')
-                ? dto.Base64Image.Split(',')[1]
-                : dto.Base64Image;
-
-            var bytes    = Convert.FromBase64String(base64Data);
-            var folder   = Path.Combine("wwwroot", "uploads", "signatures");
-            Directory.CreateDirectory(folder);
-            var fileName = $"sig_{id:N}_{DateTime.UtcNow:yyyyMMddHHmmss}.png";
-            var filePath = Path.Combine(folder, fileName);
-            await System.IO.File.WriteAllBytesAsync(filePath, bytes);
-            signatureUrl = $"/uploads/signatures/{fileName}";
-        }
-        else
-        {
-            return BadRequest(new { message = "Không có dữ liệu chữ ký" });
-        }
-
-        contract.SignatureUrl = signatureUrl;
-        contract.SignedBy     = dto.SignedBy?.Trim() ?? contract.SignedBy;
-        contract.SignedDate   = dto.SignedDate ?? DateTime.UtcNow;
-        contract.Status       = ContractStatus.Active;
-        contract.ModifiedAt   = DateTime.UtcNow;
-        contract.ModifiedBy   = User.Identity?.Name ?? "system";
-
-        await db.SaveChangesAsync();
-        return Ok(new { signatureUrl, message = "Đã lưu chữ ký thành công" });
-    }
-
-    [HttpDelete("{id:guid}/signature")]
-    [RequirePermission("contract.edit")]
-    public async Task<IActionResult> ClearSignature(Guid id)
-    {
-        var contract = await db.Contracts.FirstOrDefaultAsync(c => c.Id == id);
-        if (contract == null) return NotFound();
-
-        contract.SignatureUrl = null;
-        contract.ModifiedAt   = DateTime.UtcNow;
-        contract.ModifiedBy   = User.Identity?.Name ?? "system";
-
-        await db.SaveChangesAsync();
-        return Ok(new { message = "Đã xóa chữ ký" });
-    }
 }
 
-public class SaveSignatureDto
-{
-    public string? Base64Image { get; set; }
-    public string? SignedBy { get; set; }
-    public DateTime? SignedDate { get; set; }
-}
+// ── DTOs ───────────────────────────────────────────────────────────────────────
 
-public class ContractUpsertDto
+public class LegacyContractUpsertDto
 {
     public string Code { get; set; } = string.Empty;
-    public string? Name { get; set; }
-    public Guid CustomerId { get; set; }
-    public Guid ContractTypeId { get; set; }
-    public DateTime StartDate { get; set; }
-    public DateTime EndDate { get; set; }
-    public decimal Value { get; set; }
-    public decimal? TaxRate { get; set; }
-    public string? Currency { get; set; }
-    public string? Status { get; set; }
-    public string? SignedBy { get; set; }
-    public DateTime? SignedDate { get; set; }
+    public long CustomerId { get; set; }
+    public decimal? ValueBefTax { get; set; }
+    public int? Vat { get; set; }
+    public decimal? TotalValue { get; set; }
+    public DateTime? StartDate { get; set; }
+    public DateTime? EndDate { get; set; }
+    public DateTime? SignDate { get; set; }
+    public string? Domain { get; set; }
     public string? Note { get; set; }
+    public int StatusInt { get; set; }
 }
 
-public record ContractStatusDto(string Status);
+public record LegacyContractStatusDto(int StatusInt);
 
 public record ContractTypeUpsertDto(string Name, string? Description);

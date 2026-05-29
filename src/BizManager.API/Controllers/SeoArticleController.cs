@@ -1,8 +1,6 @@
 using BizManager.Application.Common.Interfaces;
 using BizManager.API.Authorization;
-using BizManager.Domain.Entities;
-using BizManager.Domain.Enums;
-using BizManager.Infrastructure.Data;
+using BizManager.Infrastructure.Data.Legacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,71 +13,65 @@ namespace BizManager.API.Controllers;
 [Route("api/seo/articles")]
 [Authorize]
 [RequirePermission("seo.article.view")]
-public class SeoArticleController(AppDbContext db, IAiService aiService, IConfiguration config) : ControllerBase
+public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) : ControllerBase
 {
+    private static string StatusToString(int? status) => status switch
+    {
+        1 => "Published",
+        2 => "Review",
+        _ => "Draft",
+    };
+
+    private static int StatusFromString(string? status) => status?.ToLowerInvariant() switch
+    {
+        "published" => 1,
+        "review"    => 2,
+        _           => 0,
+    };
+
     [HttpGet]
     public async Task<IActionResult> GetList(
         [FromQuery] string? search,
         [FromQuery] string? status,
-        [FromQuery] Guid? keywordId,
-        [FromQuery] Guid? categoryId,
-        [FromQuery] bool? aiGenerated,
-        [FromQuery] DateTime? createdFrom,
-        [FromQuery] DateTime? createdTo,
-        [FromQuery] int? minWords,
-        [FromQuery] int? maxWords,
+        [FromQuery] int? keywordId,
         [FromQuery] string? sortBy,
         [FromQuery] string? sortDir,
+        [FromQuery] DateTime? createdFrom,
+        [FromQuery] DateTime? createdTo,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var q = db.SeoArticles
-            .Include(a => a.Keyword)
-            .Include(a => a.Category)
-            .AsNoTracking()
-            .AsQueryable();
+        var q = legacy.TSeoBaiViets.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
             q = q.Where(a =>
-                a.Title.Contains(search) ||
-                a.Content.Contains(search) ||
-                (a.MetaDescription != null && a.MetaDescription.Contains(search)) ||
-                (a.MetaKeywords != null && a.MetaKeywords.Contains(search)) ||
-                (a.Slug != null && a.Slug.Contains(search)));
+                (a.Title != null && a.Title.Contains(search)) ||
+                (a.Content != null && a.Content.Contains(search)) ||
+                (a.MetaDescription != null && a.MetaDescription.Contains(search)));
 
-        if (Enum.TryParse<ArticleStatus>(status, true, out var statusEnum))
-            q = q.Where(a => a.Status == statusEnum);
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var statusInt = StatusFromString(status);
+            q = q.Where(a => a.Status == statusInt);
+        }
 
         if (keywordId.HasValue)
-            q = q.Where(a => a.KeywordId == keywordId);
-
-        if (categoryId.HasValue)
-            q = q.Where(a => a.CategoryId == categoryId);
-
-        if (aiGenerated.HasValue)
-            q = q.Where(a => a.AiGenerated == aiGenerated.Value);
+            q = q.Where(a => a.ID_Keyword == keywordId.Value);
 
         if (createdFrom.HasValue)
-            q = q.Where(a => a.CreatedAt >= createdFrom.Value.Date);
+            q = q.Where(a => a.Create_Date >= createdFrom.Value.Date);
 
         if (createdTo.HasValue)
-            q = q.Where(a => a.CreatedAt < createdTo.Value.Date.AddDays(1));
-
-        if (minWords.HasValue)
-            q = q.Where(a => a.WordCount >= minWords.Value);
-
-        if (maxWords.HasValue)
-            q = q.Where(a => a.WordCount <= maxWords.Value);
+            q = q.Where(a => a.Create_Date < createdTo.Value.Date.AddDays(1));
 
         var descending = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase);
         q = sortBy?.ToLowerInvariant() switch
         {
             "title" => descending ? q.OrderByDescending(a => a.Title) : q.OrderBy(a => a.Title),
-            "createdat" or "created" or null or "" => descending ? q.OrderByDescending(a => a.CreatedAt) : q.OrderBy(a => a.CreatedAt),
-            _ => q.OrderByDescending(a => a.CreatedAt),
+            _ => descending ? q.OrderByDescending(a => a.Create_Date) : q.OrderBy(a => a.Create_Date),
         };
 
         var total = await q.CountAsync();
@@ -88,198 +80,162 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
             .Take(pageSize)
             .Select(a => new
             {
-                a.Id,
-                a.Title,
-                a.Slug,
-                a.MetaDescription,
-                a.WordCount,
-                a.ReadTimeMinutes,
-                a.AiGenerated,
-                a.AiModel,
-                a.PublishedAt,
-                a.CreatedAt,
-                status = a.Status.ToString(),
-                keyword = new { a.Keyword.Id, a.Keyword.Keyword },
-                category = a.Category == null ? null : new { a.Category.Id, a.Category.Name },
+                id              = a.ID_BaiViet,
+                title           = a.Title,
+                status          = a.Status == 1 ? "Published" : a.Status == 2 ? "Review" : "Draft",
+                createdAt       = a.Create_Date,
+                publishedAt     = a.Finish_Date,
+                url             = a.Link_Detail,
+                metaTitle       = a.MetaTitle,
+                metaDescription = a.MetaDescription,
+                keywordId       = a.ID_Keyword,
+                staffId         = a.StaffID,
             })
             .ToListAsync();
 
         return Ok(new { total, page, pageSize, items });
     }
 
-    [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetById(Guid id)
+    [HttpGet("{id:long}")]
+    public async Task<IActionResult> GetById(long id)
     {
-        var article = await db.SeoArticles
-            .Include(a => a.Keyword)
-            .Include(a => a.Category)
-            .AsNoTracking()
-            .Where(a => a.Id == id)
-            .Select(a => new
-            {
-                a.Id,
-                a.Title,
-                a.Content,
-                a.MetaDescription,
-                a.MetaKeywords,
-                a.Slug,
-                a.FeaturedImageUrl,
-                a.WordCount,
-                a.ReadTimeMinutes,
-                status = a.Status.ToString(),
-                a.PublishedAt,
-                a.AiGenerated,
-                a.AiModel,
-                a.AiPrompt,
-                a.ViewCount,
-                a.ReviewNote,
-                a.KeywordId,
-                a.CategoryId,
-                a.CreatedAt,
-                a.CreatedBy,
-                a.ModifiedAt,
-                a.ModifiedBy,
-                keyword = new { a.Keyword.Id, a.Keyword.Keyword },
-                category = a.Category == null ? null : new { a.Category.Id, a.Category.Name },
-            })
-            .FirstOrDefaultAsync();
+        var a = await legacy.TSeoBaiViets.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ID_BaiViet == id);
 
-        return article == null ? NotFound() : Ok(article);
+        if (a == null) return NotFound();
+
+        return Ok(new
+        {
+            id              = a.ID_BaiViet,
+            title           = a.Title,
+            content         = a.Content,
+            status          = StatusToString(a.Status),
+            createdAt       = a.Create_Date,
+            publishedAt     = a.Finish_Date,
+            url             = a.Link_Detail,
+            metaTitle       = a.MetaTitle,
+            metaDescription = a.MetaDescription,
+            keywordId       = a.ID_Keyword,
+            staffId         = a.StaffID,
+            str1            = a.Str1,
+        });
     }
 
     [HttpPost]
     [RequirePermission("seo.article.create")]
-    public async Task<IActionResult> Create([FromBody] ArticleUpsertDto dto)
+    public async Task<IActionResult> Create([FromBody] LegacyArticleUpsertDto dto)
     {
-        var keyword = await db.SeoKeywords.FindAsync(dto.KeywordId);
-        if (keyword == null)
-            return BadRequest(new { message = "Từ khóa không tồn tại" });
+        var statusInt = StatusFromString(dto.Status);
 
-        var status = ParseStatus(dto.Status, ArticleStatus.Draft);
-        var article = new SeoArticle
+        var article = new TSeoBaiViet
         {
-            Title = dto.Title.Trim(),
-            Content = dto.Content.Trim(),
+            ID_Keyword      = dto.KeywordId,
+            Title           = dto.Title?.Trim(),
+            Content         = dto.Content?.Trim(),
+            Status          = statusInt,
+            StaffID         = dto.StaffId,
+            Create_Date     = DateTime.Now,
+            Finish_Date     = statusInt == 1 ? (dto.PublishedAt ?? DateTime.Now) : dto.PublishedAt,
+            Link_Detail     = dto.Url,
+            MetaTitle       = dto.MetaTitle,
             MetaDescription = dto.MetaDescription,
-            MetaKeywords = dto.MetaKeywords,
-            Slug = string.IsNullOrWhiteSpace(dto.Slug) ? Slugify(dto.Title) : Slugify(dto.Slug),
-            FeaturedImageUrl = dto.FeaturedImageUrl,
-            Status = status,
-            PublishedAt = status == ArticleStatus.Published ? dto.PublishedAt ?? DateTime.UtcNow : dto.PublishedAt,
-            ReviewNote = dto.ReviewNote,
-            KeywordId = dto.KeywordId,
-            CategoryId = dto.CategoryId,
-            CreatedBy = CurrentUser(),
+            Str1            = dto.Str1,
         };
 
-        ApplyContentMetrics(article);
-        db.SeoArticles.Add(article);
-        await db.SaveChangesAsync();
+        legacy.TSeoBaiViets.Add(article);
+        await legacy.SaveChangesAsync();
 
-        return CreatedAtAction(nameof(GetById), new { id = article.Id }, new { article.Id });
+        return CreatedAtAction(nameof(GetById), new { id = article.ID_BaiViet }, new { id = article.ID_BaiViet });
     }
 
-    [HttpPut("{id:guid}")]
+    [HttpPut("{id:long}")]
     [RequirePermission("seo.article.edit")]
-    public async Task<IActionResult> Update(Guid id, [FromBody] ArticleUpsertDto dto)
+    public async Task<IActionResult> Update(long id, [FromBody] LegacyArticleUpsertDto dto)
     {
-        var article = await db.SeoArticles.FindAsync(id);
-        if (article == null)
-            return NotFound();
+        var article = await legacy.TSeoBaiViets.FindAsync(id);
+        if (article == null) return NotFound();
 
-        if (!await db.SeoKeywords.AnyAsync(k => k.Id == dto.KeywordId))
-            return BadRequest(new { message = "Từ khóa không tồn tại" });
+        var statusInt = StatusFromString(dto.Status);
 
-        var status = ParseStatus(dto.Status, article.Status);
-        article.Title = dto.Title.Trim();
-        article.Content = dto.Content.Trim();
+        article.ID_Keyword      = dto.KeywordId;
+        article.Title           = dto.Title?.Trim();
+        article.Content         = dto.Content?.Trim();
+        article.Status          = statusInt;
+        article.StaffID         = dto.StaffId;
+        article.Finish_Date     = statusInt == 1 ? (dto.PublishedAt ?? article.Finish_Date ?? DateTime.Now) : dto.PublishedAt;
+        article.Link_Detail     = dto.Url;
+        article.MetaTitle       = dto.MetaTitle;
         article.MetaDescription = dto.MetaDescription;
-        article.MetaKeywords = dto.MetaKeywords;
-        article.Slug = string.IsNullOrWhiteSpace(dto.Slug) ? Slugify(dto.Title) : Slugify(dto.Slug);
-        article.FeaturedImageUrl = dto.FeaturedImageUrl;
-        article.Status = status;
-        article.PublishedAt = status == ArticleStatus.Published
-            ? dto.PublishedAt ?? article.PublishedAt ?? DateTime.UtcNow
-            : dto.PublishedAt;
-        article.ReviewNote = dto.ReviewNote;
-        article.KeywordId = dto.KeywordId;
-        article.CategoryId = dto.CategoryId;
-        article.ModifiedAt = DateTime.UtcNow;
-        article.ModifiedBy = CurrentUser();
+        article.Str1            = dto.Str1;
 
-        ApplyContentMetrics(article);
-        await db.SaveChangesAsync();
+        await legacy.SaveChangesAsync();
         return NoContent();
     }
 
-    [HttpPut("{id:guid}/status")]
+    [HttpPut("{id:long}/status")]
     [RequirePermission("seo.article.edit")]
-    public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] ArticleStatusDto dto)
+    public async Task<IActionResult> UpdateStatus(long id, [FromBody] LegacyArticleStatusDto dto)
     {
-        var article = await db.SeoArticles.FindAsync(id);
-        if (article == null)
-            return NotFound();
+        var article = await legacy.TSeoBaiViets.FindAsync(id);
+        if (article == null) return NotFound();
 
-        article.Status = ParseStatus(dto.Status, article.Status);
-        article.PublishedAt = article.Status == ArticleStatus.Published
-            ? article.PublishedAt ?? DateTime.UtcNow
-            : article.PublishedAt;
-        article.ModifiedAt = DateTime.UtcNow;
-        article.ModifiedBy = CurrentUser();
-        await db.SaveChangesAsync();
+        var statusInt = StatusFromString(dto.Status);
+        article.Status = statusInt;
+        if (statusInt == 1 && article.Finish_Date == null)
+            article.Finish_Date = DateTime.Now;
 
+        await legacy.SaveChangesAsync();
         return NoContent();
     }
 
-    [HttpDelete("{id:guid}")]
+    [HttpDelete("{id:long}")]
     [RequirePermission("seo.article.delete")]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Delete(long id)
     {
-        var article = await db.SeoArticles.FindAsync(id);
-        if (article == null)
-            return NotFound();
+        var article = await legacy.TSeoBaiViets.FindAsync(id);
+        if (article == null) return NotFound();
 
-        db.SeoArticles.Remove(article);
-        await db.SaveChangesAsync();
+        legacy.TSeoBaiViets.Remove(article);
+        await legacy.SaveChangesAsync();
         return NoContent();
     }
 
     [HttpPost("generate")]
     [RequirePermission("seo.article.generate")]
-    public async Task<IActionResult> Generate([FromBody] GenerateArticleDto dto, CancellationToken ct)
+    public async Task<IActionResult> Generate([FromBody] LegacyGenerateArticleDto dto, CancellationToken ct)
     {
-        var keyword = await db.SeoKeywords
-            .Include(k => k.Category)
-            .FirstOrDefaultAsync(k => k.Id == dto.KeywordId, ct);
+        // Look up the keyword text from TSEO_Keyword
+        string keywordText = dto.KeywordText ?? string.Empty;
+        if (dto.KeywordId.HasValue && string.IsNullOrWhiteSpace(keywordText))
+        {
+            var kw = await legacy.TSeoKeywords.AsNoTracking()
+                .FirstOrDefaultAsync(k => k.ID_Keyword == dto.KeywordId.Value, ct);
+            keywordText = kw?.Keyword ?? string.Empty;
+        }
 
-        if (keyword == null)
-            return BadRequest(new { message = "Từ khóa không tồn tại" });
+        if (string.IsNullOrWhiteSpace(keywordText))
+            return BadRequest(new { message = "Không tìm thấy từ khóa" });
 
-        var content = await aiService.GenerateArticleAsync(keyword.Keyword, dto.Instructions, ct);
-        var title = string.IsNullOrWhiteSpace(dto.Title) ? keyword.Keyword : dto.Title.Trim();
+        var content = await aiService.GenerateArticleAsync(keywordText, dto.Instructions, ct);
+        var title   = string.IsNullOrWhiteSpace(dto.Title) ? keywordText : dto.Title.Trim();
         var metaDescription = await aiService.GenerateMetaDescriptionAsync(title, content, ct);
 
-        var article = new SeoArticle
+        var article = new TSeoBaiViet
         {
-            Title = title,
-            Content = content,
+            ID_Keyword      = dto.KeywordId,
+            Title           = title,
+            Content         = content,
             MetaDescription = metaDescription,
-            MetaKeywords = keyword.Keyword,
-            Slug = Slugify(title),
-            Status = ArticleStatus.Draft,
-            AiGenerated = true,
-            AiModel = config["OpenRouter:Model"] ?? "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-            AiPrompt = dto.Instructions,
-            KeywordId = keyword.Id,
-            CategoryId = dto.CategoryId ?? keyword.CategoryId,
-            CreatedBy = CurrentUser(),
+            MetaTitle       = title,
+            Status          = 0, // Draft
+            Create_Date     = DateTime.Now,
+            Str1            = "ai-generated",
         };
 
-        ApplyContentMetrics(article);
-        db.SeoArticles.Add(article);
-        await db.SaveChangesAsync(ct);
+        legacy.TSeoBaiViets.Add(article);
+        await legacy.SaveChangesAsync(ct);
 
-        return CreatedAtAction(nameof(GetById), new { id = article.Id }, new { article.Id });
+        return CreatedAtAction(nameof(GetById), new { id = article.ID_BaiViet }, new { id = article.ID_BaiViet });
     }
 
     [HttpPost("upload")]
@@ -307,60 +263,28 @@ public class SeoArticleController(AppDbContext db, IAiService aiService, IConfig
         var url = $"/uploads/seo/{fileName}";
         return Ok(new { url, fileName = file.FileName, file.ContentType, file.Length });
     }
-
-    private string CurrentUser() => User.Identity?.Name ?? "system";
-
-    private static ArticleStatus ParseStatus(string? status, ArticleStatus fallback) =>
-        Enum.TryParse<ArticleStatus>(status, true, out var parsed) ? parsed : fallback;
-
-    private static void ApplyContentMetrics(SeoArticle article)
-    {
-        article.WordCount = CountWords(article.Content);
-        article.ReadTimeMinutes = Math.Max(1, (int)Math.Ceiling(article.WordCount / 220d));
-    }
-
-    private static int CountWords(string text) =>
-        Regex.Matches(text, @"[\p{L}\p{N}]+").Count;
-
-    private static string Slugify(string value)
-    {
-        var normalized = value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
-        var sb = new StringBuilder();
-        foreach (var ch in normalized)
-        {
-            var category = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
-            if (category == System.Globalization.UnicodeCategory.NonSpacingMark)
-                continue;
-
-            if (char.IsLetterOrDigit(ch))
-                sb.Append(ch);
-            else if (char.IsWhiteSpace(ch) || ch == '-' || ch == '_')
-                sb.Append('-');
-        }
-
-        return Regex.Replace(sb.ToString(), "-{2,}", "-").Trim('-');
-    }
 }
 
-public record ArticleUpsertDto(
-    string Title,
-    string Content,
+// ── DTOs ────────────────────────────────────────────────────────────────────────
+
+public record LegacyArticleUpsertDto(
+    string? Title,
+    string? Content,
+    string? MetaTitle,
     string? MetaDescription,
-    string? MetaKeywords,
-    string? Slug,
-    string? FeaturedImageUrl,
+    string? Url,
     string? Status,
     DateTime? PublishedAt,
-    string? ReviewNote,
-    Guid KeywordId,
-    Guid? CategoryId
+    int? KeywordId,
+    int? StaffId,
+    string? Str1
 );
 
-public record ArticleStatusDto(string Status);
+public record LegacyArticleStatusDto(string Status);
 
-public record GenerateArticleDto(
-    Guid KeywordId,
-    Guid? CategoryId,
+public record LegacyGenerateArticleDto(
+    int? KeywordId,
+    string? KeywordText,
     string? Title,
     string? Instructions
 );

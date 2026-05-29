@@ -26,7 +26,7 @@ import { useAuthStore } from '../../store/authStore'
 const { Text, Title } = Typography
 
 interface ProfileUser {
-  id: string
+  id: number
   fullName: string
   email: string
   phone?: string | null

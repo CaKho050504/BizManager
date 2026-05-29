@@ -21,21 +21,21 @@ const { Text } = Typography
 const { useBreakpoint } = Grid
 
 interface PortalContract {
-  id: string
+  id: number
   code: string
   name?: string
   startDate: string
   endDate: string
-  value: number
-  totalValue?: number
-  currency: string
+  value?: number
+  totalValue: number
+  currency?: string
   status: string
   contractTypeName?: string
   signedBy?: string
   signedDate?: string
   signatureUrl?: string
   note?: string
-  createdAt: string
+  createdAt?: string
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -59,8 +59,8 @@ export default function PortalContractListPage() {
   const isMobile = !screens.md
   const queryClient = useQueryClient()
 
-  const [detailId, setDetailId]       = useState<string | null>(null)
-  const [signContractId, setSignId]   = useState<string | null>(null)
+  const [detailId, setDetailId]       = useState<number | null>(null)
+  const [signContractId, setSignId]   = useState<number | null>(null)
   const [signCode, setSignCode]       = useState('')
 
   const { data: contracts = [], isLoading } = useQuery({
@@ -71,7 +71,7 @@ export default function PortalContractListPage() {
   const detailContract = contracts.find(c => c.id === detailId)
 
   const signMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { base64Image: string; signedBy: string; signedDate: string } }) =>
+    mutationFn: ({ id, data }: { id: number; data: { base64Image: string; signedBy: string; signedDate: string } }) =>
       api.post(`/portal/contracts/${id}/signature`, {
         Base64Image: data.base64Image,
         SignedBy: data.signedBy,
@@ -121,7 +121,7 @@ export default function PortalContractListPage() {
       dataIndex: 'totalValue',
       width: 160,
       render: (v: number, r: PortalContract) => (
-        <Text strong style={{ color: '#52c41a' }}>{fmtVnd(v ?? r.value)}</Text>
+        <Text strong style={{ color: '#52c41a' }}>{fmtVnd(v ?? r.value ?? 0)}</Text>
       ),
     },
     {
@@ -180,7 +180,7 @@ export default function PortalContractListPage() {
         </div>
         <div style={{ display: 'flex', gap: 16, fontSize: 12, color: '#595959', marginBottom: 10 }}>
           <span><DollarOutlined style={{ marginRight: 4 }} />
-            <Text strong style={{ color: '#52c41a' }}>{fmtVnd(r.totalValue ?? r.value)}</Text>
+            <Text strong style={{ color: '#52c41a' }}>{fmtVnd(r.totalValue ?? r.value ?? 0)}</Text>
           </span>
           <span><CalendarOutlined style={{ marginRight: 4 }} />
             {dayjs(r.endDate).format('DD/MM/YYYY')}

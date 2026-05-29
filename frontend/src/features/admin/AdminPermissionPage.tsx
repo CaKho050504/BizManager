@@ -29,13 +29,13 @@ interface RoleItem {
   userCount: number; permissions: string[]; createdAt: string
 }
 
-interface CustomerOption { id: string; name: string; code: string }
+interface CustomerOption { id: number; name: string; code: string }
 
 interface UserItem {
   id: string; username: string; email: string; fullName: string
   phone?: string; department?: string; position?: string
   lastLoginAt?: string; status: string; roleId: string; roleName: string
-  customerId?: string; customerName?: string; createdAt: string
+  customerId?: number; customerName?: string; createdAt: string
 }
 
 interface UserResponse { total: number; page: number; pageSize: number; items: UserItem[] }

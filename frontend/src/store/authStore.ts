@@ -2,13 +2,13 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 interface AuthUser {
-  id: string
+  id: number
   fullName: string
   email: string
   role: string
   phone?: string | null
   avatarUrl?: string | null
-  customerId?: string | null
+  customerId?: number | null
 }
 
 interface AuthState {

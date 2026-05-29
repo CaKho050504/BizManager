@@ -259,3 +259,54 @@ public class TEmployee
     [Column("InputingDate")]
     public DateTime? InputingDate { get; set; }
 }
+
+// ── TSEO_BaiViet ──────────────────────────────────────────────────────────────
+
+[Table("TSEO_BaiViet")]
+public class TSeoBaiViet
+{
+    [Key][Column("ID_BaiViet")] public long ID_BaiViet { get; set; }
+    [Column("ID_Keyword")] public int? ID_Keyword { get; set; }
+    [Column("Title")] public string? Title { get; set; }
+    [Column("Content")] public string? Content { get; set; }
+    [Column("Status")] public int? Status { get; set; }
+    [Column("StaffID")] public int? StaffID { get; set; }
+    [Column("Create_Date")] public DateTime? Create_Date { get; set; }
+    [Column("Finish_Date")] public DateTime? Finish_Date { get; set; }
+    [Column("Link_Detail")] public string? Link_Detail { get; set; }
+    [Column("MetaTitle")] public string? MetaTitle { get; set; }
+    [Column("MetaDescription")] public string? MetaDescription { get; set; }
+    [Column("Str1")] public string? Str1 { get; set; }
+}
+
+// ── TSEO_Category_BaiViet ────────────────────────────────────────────────────
+
+[Table("TSEO_Category_BaiViet")]
+public class TSeoCategoryBaiViet
+{
+    [Key][Column("ID")] public int ID { get; set; }
+    [Column("CateID")] public int? CateID { get; set; }
+    [Column("Name")] public string? Name { get; set; }
+    [Column("Description")] public string? Description { get; set; }
+    [Column("Status")] public int? Status { get; set; }
+    [Column("Slug")] public string? Slug { get; set; }
+    [Column("Type")] public string? Type { get; set; }
+}
+
+// ── TSEO_Keyword ─────────────────────────────────────────────────────────────
+
+[Table("TSEO_Keyword")]
+public class TSeoKeyword
+{
+    [Key][Column("ID_Keyword")] public int ID_Keyword { get; set; }
+    [Column("SEO_ID")] public int? SEO_ID { get; set; }
+    [Column("Keyword")] public string? Keyword { get; set; }
+    [Column("Chi_Phi")] public decimal? Chi_Phi { get; set; }
+    [Column("Current_Index")] public int? Current_Index { get; set; }
+    [Column("Last_Index")] public int? Last_Index { get; set; }
+    [Column("Phan_Nhom")] public string? Phan_Nhom { get; set; }
+    [Column("Status")] public int? Status { get; set; }
+    [Column("Link")] public string? Link { get; set; }
+    [Column("Create_Date")] public DateTime? Create_Date { get; set; }
+    [Column("Last_Index_Date")] public DateTime? Last_Index_Date { get; set; }
+}

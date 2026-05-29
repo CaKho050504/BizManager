@@ -16,7 +16,7 @@ import dayjs from 'dayjs'
 const { Text, Paragraph } = Typography
 
 interface PortalTask {
-  id: string
+  id: number
   title: string
   description?: string
   assignedEmployeeName?: string
@@ -26,25 +26,25 @@ interface PortalTask {
 }
 
 interface PortalProjectDetail {
-  id: string
+  id: number
   name: string
   description?: string
   startDate: string
   endDate: string
   progress: number
-  status: string
+  status: string | number
   createdAt: string
   tasks: PortalTask[]
 }
 
 interface PortalProject {
-  id: string
+  id: number
   name: string
   description?: string
   startDate: string
   endDate: string
   progress: number
-  status: string
+  status: string | number
   createdAt: string
 }
 
@@ -63,7 +63,7 @@ const TASK_STATUS_DEFS: Record<string, { label: string; color: string }> = {
 }
 
 export default function PortalProjectListPage() {
-  const [detailProjectId, setDetailProjectId] = useState<string | null>(null)
+  const [detailProjectId, setDetailProjectId] = useState<number | null>(null)
 
   // Lấy danh sách dự án của riêng khách hàng
   const { data: projects, isLoading } = useQuery({

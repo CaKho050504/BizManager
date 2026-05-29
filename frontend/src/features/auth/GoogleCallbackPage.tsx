@@ -5,12 +5,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 
 interface GoogleUserPayload {
-  id: string
+  id: number
   fullName: string
   email: string
   role: string
   avatarUrl?: string | null
-  customerId?: string | null
+  customerId?: number | null
 }
 
 function decodeBase64Url(value: string) {

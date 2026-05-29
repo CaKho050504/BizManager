@@ -18,7 +18,7 @@ const { Text, Paragraph } = Typography
 const { TextArea } = Input
 
 interface PortalTicket {
-  id: string
+  id: number
   subject: string
   priority: string
   status: string
@@ -26,7 +26,7 @@ interface PortalTicket {
 }
 
 interface TicketComment {
-  id: string
+  id: number
   content: string
   isCustomerReply: boolean
   authorName: string
@@ -58,7 +58,7 @@ export default function PortalTicketListPage() {
   const [commentForm] = Form.useForm()
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [detailTicketId, setDetailTicketId] = useState<string | null>(null)
+  const [detailTicketId, setDetailTicketId] = useState<number | null>(null)
 
   // Lấy danh sách ticket của khách hàng
   const { data: tickets, isLoading } = useQuery({

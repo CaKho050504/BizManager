@@ -1,7 +1,7 @@
 using BizManager.Application.Common.Interfaces;
 using BizManager.API.Authorization;
-using BizManager.Domain.Enums;
 using BizManager.Infrastructure.Data;
+using BizManager.Infrastructure.Data.Legacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -17,35 +17,35 @@ namespace BizManager.API.Controllers;
 [Route("api/reports")]
 [Authorize]
 [RequirePermission("report.view")]
-public class ReportController(AppDbContext db, IEmailService emailService) : ControllerBase
+public class ReportController(AppDbContext db, LegacyDbContext legacy, IEmailService emailService) : ControllerBase
 {
     // ── Overview ─────────────────────────────────────────────────────────────
 
     [HttpGet("overview")]
     public async Task<IActionResult> GetOverview([FromQuery] int year = 0)
     {
-        if (year == 0) year = DateTime.UtcNow.Year;
-        var yearStart = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        if (year == 0) year = DateTime.Now.Year;
+        var yearStart = new DateTime(year, 1, 1);
         var yearEnd   = yearStart.AddYears(1);
 
-        var totalCustomers  = await db.Customers.CountAsync();
-        var newCustomers    = await db.Customers.CountAsync(c => c.CreatedAt >= yearStart && c.CreatedAt < yearEnd);
-        var activeCustomers = await db.Customers.CountAsync(c => c.Status == CustomerStatus.Active);
+        var totalCustomers  = await legacy.TCustomers.CountAsync();
+        var newCustomers    = await legacy.TCustomers.CountAsync(c => c.RegDate >= yearStart && c.RegDate < yearEnd);
+        var activeCustomers = await legacy.TCustomers.CountAsync(c => c.Status == 1);
 
-        var totalContracts  = await db.Contracts.CountAsync();
-        var activeContracts = await db.Contracts.CountAsync(c => c.Status == ContractStatus.Active);
-        var totalContractValue = await db.Contracts
-            .Where(c => c.Status == ContractStatus.Active)
-            .SumAsync(c => (decimal?)c.Value) ?? 0;
+        var totalContracts  = await legacy.TContracts.CountAsync();
+        var activeContracts = await legacy.TContracts.CountAsync(c => c.Status == 1);
+        var totalContractValue = await legacy.TContracts
+            .Where(c => c.Status == 1)
+            .SumAsync(c => (decimal?)c.Total) ?? 0;
 
-        var yearContractValue = await db.Contracts
-            .Where(c => c.CreatedAt >= yearStart && c.CreatedAt < yearEnd)
-            .SumAsync(c => (decimal?)c.Value) ?? 0;
+        var yearContractValue = await legacy.TContracts
+            .Where(c => c.Create_Date >= yearStart && c.Create_Date < yearEnd)
+            .SumAsync(c => (decimal?)c.Total) ?? 0;
 
-        var totalKeywords  = await db.SeoKeywords.CountAsync();
-        var top10Keywords  = await db.SeoKeywords.CountAsync(k => k.CurrentRanking <= 10);
-        var totalArticles  = await db.SeoArticles.CountAsync();
-        var publishedArticles = await db.SeoArticles.CountAsync(a => a.Status == ArticleStatus.Published);
+        var totalKeywords  = await legacy.TDataForSeoKeywords.CountAsync();
+        var top10Keywords  = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 10);
+        var totalArticles  = await legacy.TSeoBaiViets.CountAsync();
+        var publishedArticles = await legacy.TSeoBaiViets.CountAsync(a => a.Status == 1);
 
         return Ok(new
         {
@@ -67,38 +67,29 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     [HttpGet("customers")]
     public async Task<IActionResult> GetCustomers([FromQuery] int year = 0)
     {
-        if (year == 0) year = DateTime.UtcNow.Year;
-        var yearStart = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        if (year == 0) year = DateTime.Now.Year;
+        var yearStart = new DateTime(year, 1, 1);
         var yearEnd   = yearStart.AddYears(1);
 
-        // By status
-        var byStatus = await db.Customers
+        // By status (int: 0=Inactive,1=Active,2=etc.)
+        var byStatus = await legacy.TCustomers
             .GroupBy(c => c.Status)
             .Select(g => new { status = g.Key.ToString(), count = g.Count() })
             .ToListAsync();
 
         // By source (top 8)
-        var bySource = await db.Customers
-            .Where(c => c.Source != null)
-            .GroupBy(c => c.Source!)
+        var bySource = await legacy.TCustomers
+            .Where(c => c.CustomerSource != null)
+            .GroupBy(c => c.CustomerSource!)
             .Select(g => new { source = g.Key, count = g.Count() })
             .OrderByDescending(x => x.count)
             .Take(8)
             .ToListAsync();
 
-        // By industry (top 8)
-        var byIndustry = await db.Customers
-            .Where(c => c.Industry != null)
-            .GroupBy(c => c.Industry!)
-            .Select(g => new { industry = g.Key, count = g.Count() })
-            .OrderByDescending(x => x.count)
-            .Take(8)
-            .ToListAsync();
-
         // Monthly new customers (12 months of selected year)
-        var monthlyNew = await db.Customers
-            .Where(c => c.CreatedAt >= yearStart && c.CreatedAt < yearEnd)
-            .GroupBy(c => c.CreatedAt.Month)
+        var monthlyNew = await legacy.TCustomers
+            .Where(c => c.RegDate >= yearStart && c.RegDate < yearEnd)
+            .GroupBy(c => c.RegDate!.Value.Month)
             .Select(g => new { month = g.Key, count = g.Count() })
             .ToListAsync();
 
@@ -108,14 +99,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             count = monthlyNew.FirstOrDefault(x => x.month == m)?.count ?? 0,
         });
 
-        // Activity by type
-        var byActivity = await db.CustomerActivities
-            .GroupBy(a => a.ActivityType)
-            .Select(g => new { type = g.Key, count = g.Count() })
-            .OrderByDescending(x => x.count)
-            .ToListAsync();
-
-        return Ok(new { byStatus, bySource, byIndustry, monthlyNew = monthlyNewFull, byActivity });
+        return Ok(new { byStatus, bySource, monthlyNew = monthlyNewFull });
     }
 
     // ── Contracts ─────────────────────────────────────────────────────────────
@@ -123,52 +107,58 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     [HttpGet("contracts")]
     public async Task<IActionResult> GetContracts([FromQuery] int year = 0)
     {
-        if (year == 0) year = DateTime.UtcNow.Year;
-        var yearStart = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        if (year == 0) year = DateTime.Now.Year;
+        var yearStart = new DateTime(year, 1, 1);
         var yearEnd   = yearStart.AddYears(1);
 
-        // By status
-        var byStatus = await db.Contracts
+        // By status (int)
+        var byStatus = await legacy.TContracts
             .GroupBy(c => c.Status)
-            .Select(g => new { status = g.Key.ToString(), count = g.Count(), value = g.Sum(c => c.Value) })
+            .Select(g => new { status = g.Key.ToString(), count = g.Count(), value = g.Sum(c => (decimal?)c.Total) ?? 0 })
             .ToListAsync();
 
         // Monthly value (12 months of selected year)
-        var monthlyRaw = await db.Contracts
-            .Where(c => c.CreatedAt >= yearStart && c.CreatedAt < yearEnd)
-            .GroupBy(c => c.CreatedAt.Month)
-            .Select(g => new { month = g.Key, count = g.Count(), value = g.Sum(c => c.Value) })
+        var monthlyRaw = await legacy.TContracts
+            .Where(c => c.Create_Date >= yearStart && c.Create_Date < yearEnd)
+            .GroupBy(c => c.Create_Date!.Value.Month)
+            .Select(g => new { month = g.Key, count = g.Count(), value = g.Sum(c => (decimal?)c.Total) ?? 0 })
             .ToListAsync();
 
         var monthly = Enumerable.Range(1, 12).Select(m =>
         {
             var found = monthlyRaw.FirstOrDefault(x => x.month == m);
-            return new { month = $"T{m}", count = found?.count ?? 0, value = found?.value ?? 0 };
+            return new { month = $"T{m}", count = found?.count ?? 0, value = found?.value ?? 0m };
         });
 
         // Top 10 customers by contract value
-        var topCustomers = await db.Contracts
-            .Include(c => c.Customer)
-            .GroupBy(c => new { c.CustomerId, c.Customer.Name })
+        var topCustomers = await legacy.TContracts
+            .GroupBy(c => c.CustomerID)
             .Select(g => new
             {
-                customerId = g.Key.CustomerId,
-                customerName = g.Key.Name,
+                customerId    = g.Key,
                 contractCount = g.Count(),
-                totalValue = g.Sum(c => c.Value),
+                totalValue    = g.Sum(c => (decimal?)c.Total) ?? 0,
             })
             .OrderByDescending(x => x.totalValue)
             .Take(10)
             .ToListAsync();
 
-        // By contract type
-        var byType = await db.Contracts
-            .Include(c => c.ContractType)
-            .GroupBy(c => c.ContractType.Name)
-            .Select(g => new { type = g.Key, count = g.Count(), value = g.Sum(c => c.Value) })
+        // Enrich with customer names
+        var customerIds = topCustomers.Select(x => x.customerId).ToList();
+        var customers = await legacy.TCustomers
+            .Where(c => customerIds.Contains(c.CustomerID))
+            .Select(c => new { c.CustomerID, c.CustomerName })
             .ToListAsync();
 
-        return Ok(new { byStatus, monthly, topCustomers, byType });
+        var topCustomersNamed = topCustomers.Select(x => new
+        {
+            customerId   = x.customerId,
+            customerName = customers.FirstOrDefault(c => c.CustomerID == x.customerId)?.CustomerName ?? $"KH#{x.customerId}",
+            x.contractCount,
+            x.totalValue,
+        });
+
+        return Ok(new { byStatus, monthly, topCustomers = topCustomersNamed });
     }
 
     // ── SEO ───────────────────────────────────────────────────────────────────
@@ -176,38 +166,38 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     [HttpGet("seo")]
     public async Task<IActionResult> GetSeo([FromQuery] int year = 0)
     {
-        if (year == 0) year = DateTime.UtcNow.Year;
-        var yearStart = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        if (year == 0) year = DateTime.Now.Year;
+        var yearStart = new DateTime(year, 1, 1);
         var yearEnd   = yearStart.AddYears(1);
 
-        // Keyword ranking tiers (current)
+        // Keyword ranking tiers using TDataForSeoKeywords.Rank_Current
         var keywordTiers = new[]
         {
-            new { tier = "Top 3",   count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking <= 3) },
-            new { tier = "4–10",    count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 4  && k.CurrentRanking <= 10) },
-            new { tier = "11–20",   count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 11 && k.CurrentRanking <= 20) },
-            new { tier = "21–50",   count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 21 && k.CurrentRanking <= 50) },
-            new { tier = "51–100",  count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 51 && k.CurrentRanking <= 100) },
-            new { tier = "Không xếp hạng", count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking == null || k.CurrentRanking > 100) },
+            new { tier = "Top 3",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 3) },
+            new { tier = "4–10",    count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 4  && k.Rank_Current <= 10) },
+            new { tier = "11–20",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 11 && k.Rank_Current <= 20) },
+            new { tier = "21–50",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 21 && k.Rank_Current <= 50) },
+            new { tier = "51–100",  count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 51 && k.Rank_Current <= 100) },
+            new { tier = "Không xếp hạng", count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current == null || k.Rank_Current > 100) },
         };
 
-        // Keyword by status
-        var keywordByStatus = await db.SeoKeywords
-            .GroupBy(k => k.Status)
-            .Select(g => new { status = g.Key.ToString(), count = g.Count() })
+        // Keyword by status (string field)
+        var keywordByStatus = await legacy.TDataForSeoKeywords
+            .GroupBy(k => k.Status ?? "Unknown")
+            .Select(g => new { status = g.Key, count = g.Count() })
             .ToListAsync();
 
-        // Articles by status
-        var articleByStatus = await db.SeoArticles
+        // Articles by status (int: 0=Draft,1=Published,2=Review)
+        var articleByStatus = await legacy.TSeoBaiViets
             .GroupBy(a => a.Status)
-            .Select(g => new { status = g.Key.ToString(), count = g.Count() })
+            .Select(g => new { status = g.Key == 1 ? "Published" : g.Key == 2 ? "Review" : "Draft", count = g.Count() })
             .ToListAsync();
 
         // Monthly new articles (12 months selected year)
-        var monthlyArticlesRaw = await db.SeoArticles
-            .Where(a => a.CreatedAt >= yearStart && a.CreatedAt < yearEnd)
-            .GroupBy(a => a.CreatedAt.Month)
-            .Select(g => new { month = g.Key, total = g.Count(), ai = g.Count(a => a.AiGenerated) })
+        var monthlyArticlesRaw = await legacy.TSeoBaiViets
+            .Where(a => a.Create_Date >= yearStart && a.Create_Date < yearEnd)
+            .GroupBy(a => a.Create_Date!.Value.Month)
+            .Select(g => new { month = g.Key, total = g.Count(), ai = g.Count(a => a.Str1 == "ai-generated") })
             .ToListAsync();
 
         var monthlyArticles = Enumerable.Range(1, 12).Select(m =>
@@ -216,40 +206,18 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             return new { month = $"T{m}", total = found?.total ?? 0, ai = found?.ai ?? 0 };
         });
 
-        // Ranking trend: last 12 months top3/top10/top20 counts
-        var trendStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-11);
-        var rankingTrend = await db.SeoKeywordRankings
-            .Where(r => r.CheckedAt >= trendStart)
-            .GroupBy(r => new { r.CheckedAt.Year, r.CheckedAt.Month })
-            .Select(g => new
-            {
-                year  = g.Key.Year,
-                month = g.Key.Month,
-                top3  = g.Count(r => r.Position <= 3),
-                top10 = g.Count(r => r.Position <= 10),
-                top20 = g.Count(r => r.Position <= 20),
-            })
-            .OrderBy(x => x.year).ThenBy(x => x.month)
-            .ToListAsync();
-
-        var rankingTrendFormatted = rankingTrend.Select(x => new
-        {
-            month = $"T{x.month}/{x.year % 100:D2}",
-            x.top3, x.top10, x.top20,
-        });
-
-        // Top keywords by search volume
-        var topKeywords = await db.SeoKeywords
-            .Where(k => k.SearchVolume != null)
-            .OrderByDescending(k => k.SearchVolume)
+        // Top keywords by rank (best = lowest rank number)
+        var topKeywords = await legacy.TDataForSeoKeywords
+            .Where(k => k.Rank_Current != null)
+            .OrderBy(k => k.Rank_Current)
             .Take(10)
-            .Select(k => new { k.Keyword, volume = k.SearchVolume, ranking = k.CurrentRanking, status = k.Status.ToString() })
+            .Select(k => new { keyword = k.Keyword, ranking = k.Rank_Current, status = k.Status })
             .ToListAsync();
 
         return Ok(new
         {
             keywordTiers, keywordByStatus, articleByStatus,
-            monthlyArticles, rankingTrend = rankingTrendFormatted, topKeywords,
+            monthlyArticles, topKeywords,
         });
     }
 
@@ -264,27 +232,27 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
-        var now = DateTime.UtcNow;
-        var fromDate = from.HasValue ? from.Value.ToUniversalTime() : new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var toDate   = to.HasValue   ? to.Value.ToUniversalTime()   : now;
+        var now = DateTime.Now;
+        var fromDate = from.HasValue ? from.Value.Date : new DateTime(now.Year, now.Month, 1);
+        var toDate   = to.HasValue   ? to.Value.Date.AddDays(1) : now;
 
-        var q = db.Customers.AsQueryable();
-        q = q.Where(c => c.CreatedAt >= fromDate && c.CreatedAt <= toDate);
+        var q = legacy.TCustomers.AsQueryable();
+        q = q.Where(c => c.RegDate >= fromDate && c.RegDate <= toDate);
 
         if (!string.IsNullOrWhiteSpace(source))
-            q = q.Where(c => c.Source == source);
+            q = q.Where(c => c.CustomerSource == source);
 
-        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<CustomerStatus>(status, out var statusEnum))
-            q = q.Where(c => c.Status == statusEnum);
+        if (!string.IsNullOrWhiteSpace(status) && int.TryParse(status, out var statusInt))
+            q = q.Where(c => c.Status == statusInt);
 
-        var todayStart = new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Utc);
-        var todayCount = await db.Customers.CountAsync(c => c.CreatedAt >= todayStart);
+        var todayStart = new DateTime(now.Year, now.Month, now.Day);
+        var todayCount = await legacy.TCustomers.CountAsync(c => c.RegDate >= todayStart);
 
         var total       = await q.CountAsync();
-        var activeCount = await q.CountAsync(c => c.Status == CustomerStatus.Active);
+        var activeCount = await q.CountAsync(c => c.Status == 1);
 
         var bySource = await q
-            .GroupBy(c => c.Source ?? "Khác")
+            .GroupBy(c => c.CustomerSource ?? "Khác")
             .Select(g => new { source = g.Key, count = g.Count() })
             .OrderByDescending(x => x.count)
             .ToListAsync();
@@ -295,21 +263,26 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             .ToListAsync();
 
         var byDay = await q
-            .GroupBy(c => new { c.CreatedAt.Year, c.CreatedAt.Month, c.CreatedAt.Day })
+            .Where(c => c.RegDate.HasValue)
+            .GroupBy(c => new { c.RegDate!.Value.Year, c.RegDate.Value.Month, c.RegDate.Value.Day })
             .Select(g => new { year = g.Key.Year, month = g.Key.Month, day = g.Key.Day, count = g.Count() })
             .OrderBy(x => x.year).ThenBy(x => x.month).ThenBy(x => x.day)
             .ToListAsync();
 
         var items = await q
-            .OrderByDescending(c => c.CreatedAt)
+            .OrderByDescending(c => c.RegDate)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(c => new
             {
-                c.Id, c.Code, c.Name, c.Phone, c.Email,
-                c.Source, c.Industry,
+                id     = c.CustomerID,
+                code   = c.CustomerCode,
+                name   = c.CustomerName,
+                phone  = c.Phone,
+                email  = c.Email,
+                source = c.CustomerSource,
                 status = c.Status.ToString(),
-                c.CreatedAt,
+                createdAt = c.RegDate,
             })
             .ToListAsync();
 
@@ -321,7 +294,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             topSource  = bySource.FirstOrDefault()?.source,
             bySource,
             byStatus,
-            byDay      = byDay.Select(d => new { date = $"{d.day:D2}/{d.month:D2}", count = d.count }),
+            byDay = byDay.Select(d => new { date = $"{d.day:D2}/{d.month:D2}", count = d.count }),
             items,
             page,
             pageSize,
@@ -533,7 +506,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
             <body>
               <div class="container">
                 <div class="header">
-                  <h1>Báo cáo & Thống kê</h1>
+                  <h1>Báo cáo &amp; Thống kê</h1>
                   <p>{{period.Label}} · {{period.RangeText}} · Tạo lúc {{DateTime.Now:dd/MM/yyyy HH:mm}}</p>
                 </div>
                 <div class="content">
@@ -548,14 +521,14 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
 
     private async Task<string> BuildOverviewHtml(ReportPeriod period)
     {
-        var totalCustomers  = await db.Customers.CountAsync();
-        var activeCustomers = await db.Customers.CountAsync(c => c.Status == CustomerStatus.Active);
-        var newCustomers    = await db.Customers.CountAsync(c => c.CreatedAt >= period.Start && c.CreatedAt < period.End);
-        var activeContracts = await db.Contracts.CountAsync(c => c.Status == ContractStatus.Active);
-        var totalContractValue = await db.Contracts.Where(c => c.Status == ContractStatus.Active).SumAsync(c => (decimal?)c.Value) ?? 0;
-        var periodContractValue  = await db.Contracts.Where(c => c.CreatedAt >= period.Start && c.CreatedAt < period.End).SumAsync(c => (decimal?)c.Value) ?? 0;
-        var totalKeywords   = await db.SeoKeywords.CountAsync();
-        var top10Keywords   = await db.SeoKeywords.CountAsync(k => k.CurrentRanking <= 10);
+        var totalCustomers     = await legacy.TCustomers.CountAsync();
+        var activeCustomers    = await legacy.TCustomers.CountAsync(c => c.Status == 1);
+        var newCustomers       = await legacy.TCustomers.CountAsync(c => c.RegDate >= period.Start && c.RegDate < period.End);
+        var activeContracts    = await legacy.TContracts.CountAsync(c => c.Status == 1);
+        var totalContractValue = await legacy.TContracts.Where(c => c.Status == 1).SumAsync(c => (decimal?)c.Total) ?? 0;
+        var periodContractValue = await legacy.TContracts.Where(c => c.Create_Date >= period.Start && c.Create_Date < period.End).SumAsync(c => (decimal?)c.Total) ?? 0;
+        var totalKeywords      = await legacy.TDataForSeoKeywords.CountAsync();
+        var top10Keywords      = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 10);
 
         return $"""
             <div class="section">
@@ -576,14 +549,14 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
 
     private async Task<string> BuildCustomersHtml(ReportPeriod period)
     {
-        var byStatus = await db.Customers
+        var byStatus = await legacy.TCustomers
             .GroupBy(c => c.Status)
             .Select(g => new { status = g.Key.ToString(), count = g.Count() })
             .ToListAsync();
 
-        var monthlyNew = await db.Customers
-            .Where(c => c.CreatedAt >= period.Start && c.CreatedAt < period.End)
-            .GroupBy(c => c.CreatedAt.Month)
+        var monthlyNew = await legacy.TCustomers
+            .Where(c => c.RegDate >= period.Start && c.RegDate < period.End)
+            .GroupBy(c => c.RegDate!.Value.Month)
             .Select(g => new { month = g.Key, count = g.Count() })
             .ToListAsync();
 
@@ -613,24 +586,32 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
 
     private async Task<string> BuildContractsHtml(ReportPeriod period)
     {
-        var byStatus = await db.Contracts
+        var byStatus = await legacy.TContracts
             .GroupBy(c => c.Status)
-            .Select(g => new { status = g.Key.ToString(), count = g.Count(), value = g.Sum(c => c.Value) })
+            .Select(g => new { status = g.Key.ToString(), count = g.Count(), value = g.Sum(c => (decimal?)c.Total) ?? 0 })
             .ToListAsync();
 
-        var topCustomers = await db.Contracts
-            .Include(c => c.Customer)
-            .GroupBy(c => new { c.CustomerId, c.Customer.Name })
-            .Select(g => new { name = g.Key.Name, count = g.Count(), total = g.Sum(c => c.Value) })
+        var topCustomers = await legacy.TContracts
+            .GroupBy(c => c.CustomerID)
+            .Select(g => new { customerId = g.Key, count = g.Count(), total = g.Sum(c => (decimal?)c.Total) ?? 0 })
             .OrderByDescending(x => x.total)
             .Take(10)
+            .ToListAsync();
+
+        var customerIds = topCustomers.Select(x => x.customerId).ToList();
+        var customerNames = await legacy.TCustomers
+            .Where(c => customerIds.Contains(c.CustomerID))
+            .Select(c => new { c.CustomerID, c.CustomerName })
             .ToListAsync();
 
         var statusRows = byStatus.Select(x =>
             $"<tr><td>{x.status}</td><td style='text-align:right'>{x.count:N0}</td><td style='text-align:right'>{FormatVnd(x.value)}</td></tr>");
 
         var customerRows = topCustomers.Select((x, i) =>
-            $"<tr><td>{i + 1}</td><td>{x.name}</td><td style='text-align:right'>{x.count}</td><td style='text-align:right'>{FormatVnd(x.total)}</td></tr>");
+        {
+            var name = customerNames.FirstOrDefault(c => c.CustomerID == x.customerId)?.CustomerName ?? $"KH#{x.customerId}";
+            return $"<tr><td>{i + 1}</td><td>{name}</td><td style='text-align:right'>{x.count}</td><td style='text-align:right'>{FormatVnd(x.total)}</td></tr>";
+        });
 
         return $"""
             <div class="section">
@@ -653,24 +634,24 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
     {
         var keywordTiers = new[]
         {
-            new { tier = "Top 3",   count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking <= 3) },
-            new { tier = "4–10",    count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 4 && k.CurrentRanking <= 10) },
-            new { tier = "11–20",   count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 11 && k.CurrentRanking <= 20) },
-            new { tier = "21–50",   count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 21 && k.CurrentRanking <= 50) },
-            new { tier = "51–100",  count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking >= 51 && k.CurrentRanking <= 100) },
-            new { tier = "Không xếp hạng", count = await db.SeoKeywords.CountAsync(k => k.CurrentRanking == null || k.CurrentRanking > 100) },
+            new { tier = "Top 3",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current <= 3) },
+            new { tier = "4–10",    count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 4 && k.Rank_Current <= 10) },
+            new { tier = "11–20",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 11 && k.Rank_Current <= 20) },
+            new { tier = "21–50",   count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 21 && k.Rank_Current <= 50) },
+            new { tier = "51–100",  count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current != null && k.Rank_Current >= 51 && k.Rank_Current <= 100) },
+            new { tier = "Không xếp hạng", count = await legacy.TDataForSeoKeywords.CountAsync(k => k.Rank_Current == null || k.Rank_Current > 100) },
         };
 
-        var topKeywords = await db.SeoKeywords
-            .Where(k => k.SearchVolume != null)
-            .OrderByDescending(k => k.SearchVolume)
+        var topKeywords = await legacy.TDataForSeoKeywords
+            .Where(k => k.Rank_Current != null)
+            .OrderBy(k => k.Rank_Current)
             .Take(10)
-            .Select(k => new { k.Keyword, volume = k.SearchVolume, ranking = k.CurrentRanking })
+            .Select(k => new { k.Keyword, ranking = k.Rank_Current })
             .ToListAsync();
 
         var tierRows = keywordTiers.Select(x => $"<tr><td>{x.tier}</td><td style='text-align:right'>{x.count:N0}</td></tr>");
         var kwRows = topKeywords.Select((x, i) =>
-            $"<tr><td>{i + 1}</td><td>{x.Keyword}</td><td style='text-align:right'>{x.volume:N0}</td><td style='text-align:right'>{(x.ranking.HasValue ? $"#{x.ranking}" : "—")}</td></tr>");
+            $"<tr><td>{i + 1}</td><td>{x.Keyword}</td><td style='text-align:right'>{(x.ranking.HasValue ? $"#{x.ranking}" : "—")}</td></tr>");
 
         return $"""
             <div class="section">
@@ -680,17 +661,17 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
                 <tbody>{string.Join("", tierRows)}</tbody>
               </table>
               <br/>
-              <p style="font-weight:600;margin-bottom:6px;font-size:13px;">Top 10 từ khóa theo Search Volume</p>
+              <p style="font-weight:600;margin-bottom:6px;font-size:13px;">Top 10 từ khóa theo thứ hạng hiện tại</p>
               <table>
-                <thead><tr><th>#</th><th>Từ khóa</th><th style="text-align:right">Volume</th><th style="text-align:right">Thứ hạng</th></tr></thead>
+                <thead><tr><th>#</th><th>Từ khóa</th><th style="text-align:right">Thứ hạng</th></tr></thead>
                 <tbody>{string.Join("", kwRows)}</tbody>
               </table>
             </div>
             """;
     }
 
-    private static readonly Regex HtmlTagRegex      = new("<[^>]+>",  RegexOptions.Compiled);
-    private static readonly Regex WhitespaceRegex   = new(@"\s+",     RegexOptions.Compiled);
+    private static readonly Regex HtmlTagRegex    = new("<[^>]+>",  RegexOptions.Compiled);
+    private static readonly Regex WhitespaceRegex = new(@"\s+",     RegexOptions.Compiled);
 
     private static byte[] BuildReportPdf(ReportPeriod period, List<string> sections)
     {
@@ -763,7 +744,7 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
 
     private static ReportPeriod ResolveReportPeriod(SendReportEmailDto dto)
     {
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         var kind = (dto.PeriodType ?? "year").Trim().ToLowerInvariant();
 
         DateTime start;
@@ -772,30 +753,30 @@ public class ReportController(AppDbContext db, IEmailService emailService) : Con
 
         if (dto.From.HasValue && dto.To.HasValue)
         {
-            start = DateTime.SpecifyKind(dto.From.Value.Date, DateTimeKind.Utc);
-            end = DateTime.SpecifyKind(dto.To.Value.Date.AddDays(1), DateTimeKind.Utc);
+            start = dto.From.Value.Date;
+            end   = dto.To.Value.Date.AddDays(1);
             label = "Khoảng thời gian tùy chọn";
         }
         else
         {
-            var year = dto.Year > 0 ? dto.Year : now.Year;
+            var year  = dto.Year > 0 ? dto.Year : now.Year;
             var month = Math.Clamp(dto.Month ?? now.Month, 1, 12);
-            var day = Math.Clamp(dto.Day ?? now.Day, 1, DateTime.DaysInMonth(year, month));
-            var hour = Math.Clamp(dto.Hour ?? now.Hour, 0, 23);
+            var day   = Math.Clamp(dto.Day  ?? now.Day,   1, DateTime.DaysInMonth(year, month));
+            var hour  = Math.Clamp(dto.Hour ?? now.Hour,  0, 23);
 
             (start, end, label) = kind switch
             {
-                "hour" => (new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Utc),
-                    new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Utc).AddHours(1),
+                "hour" => (new DateTime(year, month, day, hour, 0, 0),
+                    new DateTime(year, month, day, hour, 0, 0).AddHours(1),
                     $"Báo cáo theo giờ {hour:00}:00 ngày {day:00}/{month:00}/{year}"),
-                "day" => (new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc),
-                    new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc).AddDays(1),
+                "day" => (new DateTime(year, month, day),
+                    new DateTime(year, month, day).AddDays(1),
                     $"Báo cáo ngày {day:00}/{month:00}/{year}"),
-                "month" => (new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc),
-                    new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1),
+                "month" => (new DateTime(year, month, 1),
+                    new DateTime(year, month, 1).AddMonths(1),
                     $"Báo cáo tháng {month:00}/{year}"),
-                _ => (new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-                    new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddYears(1),
+                _ => (new DateTime(year, 1, 1),
+                    new DateTime(year, 1, 1).AddYears(1),
                     $"Báo cáo năm {year}"),
             };
         }

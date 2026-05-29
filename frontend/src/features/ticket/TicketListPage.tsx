@@ -19,9 +19,9 @@ const { TextArea } = Input
 const { useBreakpoint } = Grid
 
 interface Ticket {
-  id: string
+  id: number
   subject: string
-  customerId: string
+  customerId: number
   customerName: string
   priority: string
   status: string
@@ -29,7 +29,7 @@ interface Ticket {
 }
 
 interface TicketComment {
-  id: string
+  id: number
   content: string
   isCustomerReply: boolean
   authorName: string
@@ -68,7 +68,7 @@ export default function TicketListPage() {
   const [pageSize, setPageSize] = useState(20)
   
   // Drawer chi tiết ticket
-  const [detailTicketId, setDetailTicketId] = useState<string | null>(null)
+  const [detailTicketId, setDetailTicketId] = useState<number | null>(null)
 
   // Tải danh sách ticket
   const { data: ticketData, isLoading } = useQuery({
@@ -91,7 +91,7 @@ export default function TicketListPage() {
   })
 
   const updateStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
+    mutationFn: ({ id, status }: { id: number; status: string }) =>
       api.patch(`/tickets/${id}/status`, { status }),
     onSuccess: () => {
       message.success('Đã cập nhật trạng thái yêu cầu!')
