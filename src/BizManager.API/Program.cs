@@ -3,6 +3,7 @@ using BizManager.API.Middleware;
 using BizManager.API.Services;
 using BizManager.Application.Common.Interfaces;
 using BizManager.Infrastructure.Data;
+using BizManager.Infrastructure.Data.Legacy;
 using BizManager.Infrastructure.Services;
 using BizManager.Infrastructure.Services.AI;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -21,6 +22,10 @@ builder.Host.UseSerilog((ctx, cfg) =>
 
 // Database
 builder.Services.AddDbContext<AppDbContext>(opt =>
+    opt.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// Legacy read context — maps to AppClean's pre-existing tables (no migrations)
+builder.Services.AddDbContext<LegacyDbContext>(opt =>
     opt.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 // JWT Auth
@@ -46,7 +51,6 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddScoped<IAiService, OpenRouterService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
-builder.Services.AddHostedService<ReportEmailSchedulerService>();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient("OpenRouter", client =>
 {
@@ -66,17 +70,6 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
-
-// Auto migrate + seed on startup
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    Console.WriteLine("[Startup] Connecting to database...");
-    await db.Database.MigrateAsync();
-    Console.WriteLine("[Startup] Migrations done. Seeding...");
-    await DataSeeder.SeedAsync(db);
-    Console.WriteLine("[Startup] Seed done.");
-}
 
 app.UseMiddleware<ExceptionMiddleware>();
 app.UseSerilogRequestLogging(options =>

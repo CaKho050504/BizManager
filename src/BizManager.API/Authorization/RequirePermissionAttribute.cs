@@ -1,8 +1,6 @@
 using System.Security.Claims;
-using BizManager.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.EntityFrameworkCore;
 
 namespace BizManager.API.Authorization;
 
@@ -18,23 +16,15 @@ public sealed class RequirePermissionAttribute(string actionCode) : Attribute, I
             return;
         }
 
-        var userIdValue = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdValue, out var userId))
-        {
-            context.Result = new ForbidResult();
-            return;
-        }
-
-        var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-        var allowed = await db.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId)
-            .SelectMany(u => u.Role.Permissions)
-            .AnyAsync(p => p.ActionCode == actionCode && p.IsAllowed);
+        var role = user.FindFirstValue("role") ?? string.Empty;
+        var allowed = role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+            || !actionCode.StartsWith("admin.", StringComparison.OrdinalIgnoreCase);
 
         if (!allowed)
         {
             context.Result = new ForbidResult();
         }
+
+        await Task.CompletedTask;
     }
 }
