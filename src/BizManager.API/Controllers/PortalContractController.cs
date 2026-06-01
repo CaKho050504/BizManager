@@ -1,139 +1,89 @@
-using BizManager.Infrastructure.Data;
-using BizManager.Domain.Enums;
+using BizManager.Infrastructure.Data.Legacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 
 namespace BizManager.API.Controllers;
 
-/// <summary>
-/// Portal endpoints cho khách hàng xem + ký hợp đồng của họ.
-/// Không yêu cầu quyền nội bộ — chỉ cần đăng nhập và có CustomerId trong JWT.
-/// </summary>
 [ApiController]
 [Route("api/portal/contracts")]
 [Authorize]
-public class PortalContractController(AppDbContext db) : ControllerBase
+public class PortalContractController(LegacyDbContext legacy) : ControllerBase
 {
-    private async Task<Guid?> GetCurrentCustomerId()
-    {
-        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdStr, out var userId)) return null;
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
-        return user?.CustomerId;
-    }
-
-    // GET /api/portal/contracts
     [HttpGet]
     public async Task<IActionResult> GetList()
     {
-        var customerId = await GetCurrentCustomerId();
-        if (customerId == null) return Forbid();
+        var customer = await GetPortalCustomer();
+        if (customer == null) return Forbid();
 
-        var items = await db.Contracts
-            .AsNoTracking()
-            .Include(c => c.ContractType)
-            .Where(c => c.CustomerId == customerId && !c.IsDeleted)
-            .OrderByDescending(c => c.CreatedAt)
+        var items = await legacy.TContracts.AsNoTracking()
+            .Where(c => c.CustomerID == customer.CustomerID)
+            .OrderByDescending(c => c.Create_Date)
             .Select(c => new
             {
-                c.Id,
-                c.Code,
-                c.Name,
-                c.StartDate,
-                c.EndDate,
-                value      = c.Value,
-                totalValue = c.TotalValue,
-                c.Currency,
-                status     = c.Status.ToString(),
-                contractTypeName = c.ContractType != null ? c.ContractType.Name : null,
-                c.SignedBy,
-                c.SignedDate,
-                c.SignatureUrl,
+                Id = c.ContractID.ToString(),
+                Code = c.ContractCode ?? $"HD-{c.ContractID}",
+                Name = c.Domain,
+                StartDate = c.BeginDate,
+                EndDate = c.EndDate ?? c.Expire_Date,
+                value = c.ValueBefTax ?? c.Total ?? 0,
+                totalValue = c.Total ?? c.ValueBefTax ?? 0,
+                Currency = "VND",
+                status = c.Status == 1 ? "Active" : c.Status == 2 ? "Expired" : c.Status == 3 ? "Cancelled" : "Draft",
+                contractTypeName = c.ContactTypeID != null ? c.ContactTypeID.ToString() : null,
+                SignedBy = (string?)null,
+                SignedDate = c.SignDate,
+                SignatureUrl = (string?)null,
                 c.Note,
-                c.CreatedAt,
+                CreatedAt = c.Create_Date,
             })
             .ToListAsync();
 
         return Ok(items);
     }
 
-    // GET /api/portal/contracts/{id}
-    [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetDetail(Guid id)
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> GetDetail(int id)
     {
-        var customerId = await GetCurrentCustomerId();
-        if (customerId == null) return Forbid();
+        var customer = await GetPortalCustomer();
+        if (customer == null) return Forbid();
 
-        var c = await db.Contracts
-            .AsNoTracking()
-            .Include(c => c.ContractType)
-            .Where(c => c.Id == id && c.CustomerId == customerId && !c.IsDeleted)
-            .Select(c => new
-            {
-                c.Id,
-                c.Code,
-                c.Name,
-                c.StartDate,
-                c.EndDate,
-                value      = c.Value,
-                taxRate    = c.TaxRate,
-                taxAmount  = c.TaxAmount,
-                totalValue = c.TotalValue,
-                c.Currency,
-                status     = c.Status.ToString(),
-                contractTypeName = c.ContractType != null ? c.ContractType.Name : null,
-                c.SignedBy,
-                c.SignedDate,
-                c.SignatureUrl,
-                c.Note,
-                c.CreatedAt,
-            })
-            .FirstOrDefaultAsync();
-
+        var c = await legacy.TContracts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ContractID == id && x.CustomerID == customer.CustomerID);
         if (c == null) return NotFound();
-        return Ok(c);
+
+        return Ok(new
+        {
+            Id = c.ContractID.ToString(),
+            Code = c.ContractCode ?? $"HD-{c.ContractID}",
+            Name = c.Domain,
+            StartDate = c.BeginDate,
+            EndDate = c.EndDate ?? c.Expire_Date,
+            value = c.ValueBefTax ?? c.Total ?? 0,
+            taxRate = c.VAT,
+            taxAmount = c.VAT.HasValue && c.ValueBefTax.HasValue ? c.ValueBefTax.Value * c.VAT.Value / 100m : (decimal?)null,
+            totalValue = c.Total ?? c.ValueBefTax ?? 0,
+            Currency = "VND",
+            status = c.Status == 1 ? "Active" : c.Status == 2 ? "Expired" : c.Status == 3 ? "Cancelled" : "Draft",
+            contractTypeName = c.ContactTypeID != null ? c.ContactTypeID.ToString() : null,
+            SignedBy = (string?)null,
+            SignedDate = c.SignDate,
+            SignatureUrl = (string?)null,
+            c.Note,
+            CreatedAt = c.Create_Date,
+        });
     }
 
-    // POST /api/portal/contracts/{id}/signature — Khách hàng ký hợp đồng
-    [HttpPost("{id:guid}/signature")]
-    public async Task<IActionResult> Sign(Guid id, [FromBody] PortalSignDto dto)
+    [HttpPost("{id:int}/signature")]
+    public IActionResult Sign(int id, [FromBody] PortalSignDto dto)
+        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "AppClean.TContract khong co cot luu chu ky so." });
+
+    private Task<TCustomer?> GetPortalCustomer()
     {
-        var customerId = await GetCurrentCustomerId();
-        if (customerId == null) return Forbid();
-
-        var contract = await db.Contracts
-            .Where(c => c.Id == id && c.CustomerId == customerId && !c.IsDeleted)
-            .FirstOrDefaultAsync();
-
-        if (contract == null) return NotFound();
-        if (contract.Status != ContractStatus.Draft)
-            return BadRequest(new { message = "Chỉ có thể ký hợp đồng ở trạng thái Nháp." });
-
-        if (string.IsNullOrWhiteSpace(dto.Base64Image))
-            return BadRequest(new { message = "Không có dữ liệu chữ ký" });
-
-        var base64Data = dto.Base64Image.Contains(',')
-            ? dto.Base64Image.Split(',')[1]
-            : dto.Base64Image;
-
-        var bytes    = Convert.FromBase64String(base64Data);
-        var folder   = Path.Combine("wwwroot", "uploads", "signatures");
-        Directory.CreateDirectory(folder);
-        var fileName = $"sig_{id:N}_{DateTime.UtcNow:yyyyMMddHHmmss}.png";
-        var filePath = Path.Combine(folder, fileName);
-        await System.IO.File.WriteAllBytesAsync(filePath, bytes);
-
-        contract.SignatureUrl = $"/uploads/signatures/{fileName}";
-        contract.SignedBy     = dto.SignedBy?.Trim() ?? User.Identity?.Name ?? "Khách hàng";
-        contract.SignedDate   = dto.SignedDate ?? DateTime.UtcNow;
-        contract.Status       = ContractStatus.Active;
-        contract.ModifiedAt   = DateTime.UtcNow;
-        contract.ModifiedBy   = User.Identity?.Name ?? "portal";
-
-        await db.SaveChangesAsync();
-        return Ok(new { signatureUrl = contract.SignatureUrl, message = "Ký hợp đồng thành công!" });
+        var username = User.Identity?.Name;
+        return string.IsNullOrWhiteSpace(username)
+            ? Task.FromResult<TCustomer?>(null)
+            : legacy.TCustomers.AsNoTracking().FirstOrDefaultAsync(c => c.Login_UserName == username);
     }
 }
 

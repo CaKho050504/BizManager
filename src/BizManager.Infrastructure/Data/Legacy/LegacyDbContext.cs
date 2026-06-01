@@ -18,6 +18,7 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
     public DbSet<TSeoCategoryBaiViet> TSeoCategoryBaiViets => Set<TSeoCategoryBaiViet>();
     public DbSet<TSeoKeyword> TSeoKeywords => Set<TSeoKeyword>();
     public DbSet<TLogWeb> TLogWebs => Set<TLogWeb>();
+    public DbSet<TBizNotificationRead> TBizNotificationReads => Set<TBizNotificationRead>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -28,6 +29,7 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
         {
             e.ToTable("USERS");
             e.HasKey(x => x.ID);
+            e.Property(x => x.ID).ValueGeneratedOnAdd(); // USERS.ID is IDENTITY
         });
 
         // TCustomer
@@ -35,6 +37,7 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
         {
             e.ToTable("TCustomer");
             e.HasKey(x => x.CustomerID);
+            e.Property(x => x.CustomerID).ValueGeneratedOnAdd();
         });
 
         // TContract
@@ -42,6 +45,7 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
         {
             e.ToTable("TContract");
             e.HasKey(x => x.ContractID);
+            e.Property(x => x.ContractID).ValueGeneratedOnAdd();
             e.Property(x => x.Total).HasPrecision(18, 2);
             e.Property(x => x.ValueBefTax).HasPrecision(18, 2);
         });
@@ -51,6 +55,7 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
         {
             e.ToTable("TProject");
             e.HasKey(x => x.ProjectID);
+            e.Property(x => x.ProjectID).ValueGeneratedOnAdd();
         });
 
         // TDataForSEO_Keyword
@@ -80,6 +85,14 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
         {
             e.ToTable("TLog_Web");
             e.HasKey(x => x.ID);
+        });
+
+        modelBuilder.Entity<TBizNotificationRead>(e =>
+        {
+            e.ToTable("TBIZ_NotificationRead");
+            e.HasKey(x => x.ID);
+            e.Property(x => x.ID).ValueGeneratedOnAdd();
+            e.HasIndex(x => new { x.UserID, x.NotifKey }).IsUnique();
         });
     }
 }

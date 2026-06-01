@@ -1,135 +1,138 @@
 import { useState } from 'react'
 import {
-  Table, Button, Input, Space, Tag, Card, Col, Row, Modal, Form,
-  Select, DatePicker, Progress, Tooltip, message, Popconfirm,
-  Statistic, Typography, Grid, Slider, Divider, Badge, Spin, Empty,
+  Button, Card, Col, DatePicker, Drawer, Empty,
+  Form, Input, Popconfirm, Row, Select, Space, Spin, Statistic,
+  Table, Tag, Tooltip, Typography, message, Badge,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
-  PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
-  ProjectOutlined, CheckCircleOutlined, SyncOutlined, PlayCircleOutlined,
-  CalendarOutlined, UserOutlined, EyeOutlined, WarningOutlined,
-  FileTextOutlined, ClockCircleOutlined, PauseCircleOutlined, GlobalOutlined,
+  CalendarOutlined, CheckCircleOutlined, DeleteOutlined, EditOutlined,
+  EyeOutlined, GlobalOutlined, PauseCircleOutlined, PlayCircleOutlined,
+  PlusOutlined, ProjectOutlined, SearchOutlined, StopOutlined,
+  TeamOutlined, WarningOutlined,
 } from '@ant-design/icons'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import dayjs from 'dayjs'
 import api from '../../lib/axios'
 import PageHeader from '../../components/common/PageHeader'
 
-import dayjs from 'dayjs'
-
-const { Text } = Typography
-const { useBreakpoint } = Grid
+const { Text, Title } = Typography
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface CustomerOption { id: number; name: string; code: string }
-interface ContractOption { id: number; code: string; name?: string; customerId: number; totalValue?: number }
+interface CustomerOption { id: number; name: string }
 
 interface Project {
   id: number
   name: string
-  description?: string
-  customerId: number
-  customerName: string
-  contractId?: number
-  contractCode?: string
+  customerId?: number
+  customerName?: string
   domain?: string
-  startDate: string
-  endDate: string
-  progress: number
-  status: string | number
-  createdAt?: string
+  startDate?: string
+  endDate?: string
+  note?: string
+  regDate?: string
+  status: string
 }
 
-// ── Constants ─────────────────────────────────────────────────────────────────
+// ── Status config ─────────────────────────────────────────────────────────────
 
-const STATUS_DEFS = [
-  { value: 'Planning',   numValue: 1, label: 'Lên kế hoạch',     color: 'default', bg: '#f5f5f5', icon: <CalendarOutlined /> },
-  { value: 'InProgress', numValue: 2, label: 'Đang thực hiện',    color: 'blue',    bg: '#e6f4ff', icon: <PlayCircleOutlined /> },
-  { value: 'Suspended',  numValue: 3, label: 'Tạm ngưng',         color: 'orange',  bg: '#fff7e6', icon: <PauseCircleOutlined /> },
-  { value: 'Completed',  numValue: 4, label: 'Hoàn thành',        color: 'green',   bg: '#f6ffed', icon: <CheckCircleOutlined /> },
-]
-
-function getDef(status: string | number) {
-  if (typeof status === 'number') {
-    return STATUS_DEFS.find(s => s.numValue === status) ?? STATUS_DEFS[0]
-  }
-  return STATUS_DEFS.find(s => s.value === status) ?? STATUS_DEFS[0]
+const STATUS: Record<string, { label: string; color: string; badge: 'success' | 'processing' | 'warning' | 'error' | 'default'; icon: React.ReactNode }> = {
+  Planning:   { label: 'Lên kế hoạch',  color: 'default',  badge: 'default',    icon: <CalendarOutlined /> },
+  InProgress: { label: 'Đang thực hiện', color: 'blue',     badge: 'processing', icon: <PlayCircleOutlined /> },
+  OnHold:     { label: 'Tạm ngưng',     color: 'orange',   badge: 'warning',    icon: <PauseCircleOutlined /> },
+  Completed:  { label: 'Hoàn thành',    color: 'green',    badge: 'success',    icon: <CheckCircleOutlined /> },
+  Cancelled:  { label: 'Đã hủy',        color: 'red',      badge: 'error',      icon: <StopOutlined /> },
 }
 
-function getStatusStr(status: string | number): string {
-  if (typeof status === 'string') return status
-  return STATUS_DEFS.find(s => s.numValue === status)?.value ?? 'Planning'
+const STATUS_OPTIONS = Object.entries(STATUS).map(([value, { label }]) => ({ value, label }))
+
+function getS(status: string) {
+  return STATUS[status] ?? STATUS.Planning
 }
 
-function daysUntil(date: string) {
-  return dayjs(date).diff(dayjs(), 'day')
+function fmtDate(v?: string | null) {
+  if (!v) return null
+  const d = dayjs(v)
+  return d.isValid() ? d.format('DD/MM/YYYY') : null
 }
 
-function progressColor(pct: number) {
-  if (pct >= 80) return '#52c41a'
-  if (pct >= 50) return '#1677ff'
-  if (pct >= 30) return '#fa8c16'
-  return '#ff4d4f'
+function fixViet(s?: string | null) {
+  if (!s) return ''
+  try {
+    const b = Uint8Array.from(s.split('').map(c => c.charCodeAt(0)))
+    const d = new TextDecoder('utf-8').decode(b)
+    return d.includes('�') ? s : d
+  } catch { return s }
+}
+
+function daysLeft(v?: string | null) {
+  if (!v) return null
+  return dayjs(v).diff(dayjs(), 'day')
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function ProjectListPage() {
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [form] = Form.useForm()
-  const screens = useBreakpoint()
-  const isMobile = !screens.md
 
-  const [search, setSearch]               = useState('')
-  const [statusFilter, setStatusFilter]   = useState<string | undefined>()
-  const [customerFilter, setCustomerFilter] = useState<string | undefined>()
-  const [page, setPage]                   = useState(1)
-  const [pageSize, setPageSize]           = useState(20)
-  const [upsertOpen, setUpsertOpen]       = useState(false)
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
-  const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
-  const [formProgress, setFormProgress]   = useState(0)
+  const [search, setSearch]           = useState('')
+  const [filterStatus, setFilterStatus] = useState<string | undefined>()
+  const [filterCustomer, setFilterCustomer] = useState<number | undefined>()
+  const [page, setPage]               = useState(1)
+  const [pageSize, setPageSize]       = useState(20)
+  const [modalOpen, setModalOpen]     = useState(false)
+  const [editingId, setEditingId]     = useState<number | null>(null)
+  const [drawer, setDrawer]           = useState<Project | null>(null)
 
   // ── Queries ───────────────────────────────────────────────────────────────
 
-  const { data: customers } = useQuery({
+  const { data: customers = [] } = useQuery({
     queryKey: ['customers-options'],
-    queryFn: () => api.get('/customers', { params: { pageSize: 300 } })
-      .then(r => r.data.items as CustomerOption[]),
-  })
-
-  const { data: contracts } = useQuery({
-    queryKey: ['contracts-options'],
-    queryFn: () => api.get('/contracts', { params: { pageSize: 300 } })
-      .then(r => r.data.items as ContractOption[]),
+    queryFn: () => api.get('/customers', { params: { pageSize: 500 } })
+      .then(r => (r.data.items ?? []) as CustomerOption[]),
   })
 
   const { data: projectData, isLoading } = useQuery({
-    queryKey: ['projects', search, statusFilter, customerFilter, page, pageSize],
+    queryKey: ['projects', search, filterStatus, filterCustomer, page, pageSize],
     queryFn: () => api.get('/projects', {
-      params: {
-        search:     search || undefined,
-        status:     statusFilter || undefined,
-        customerId: customerFilter || undefined,
-        page,
-        pageSize,
-      },
+      params: { search: search || undefined, status: filterStatus, customerId: filterCustomer, page, pageSize },
     }).then(r => r.data as { total: number; items: Project[] }),
   })
 
+  const items = projectData?.items ?? []
+
+  // ── Stats ─────────────────────────────────────────────────────────────────
+
+  const stats = [
+    { label: 'Tổng dự án',         value: projectData?.total ?? 0,                                              color: '#1677ff' },
+    { label: 'Đang thực hiện',     value: items.filter(p => p.status === 'InProgress').length,                   color: '#0958d9' },
+    { label: 'Hoàn thành',         value: items.filter(p => p.status === 'Completed').length,                    color: '#52c41a' },
+    {
+      label: 'Quá hạn',
+      value: items.filter(p => {
+        const d = daysLeft(p.endDate)
+        return p.status !== 'Completed' && p.status !== 'Cancelled' && d !== null && d < 0
+      }).length,
+      color: '#ff4d4f',
+    },
+  ]
+
   // ── Mutations ─────────────────────────────────────────────────────────────
 
-  const upsertMutation = useMutation({
-    mutationFn: (values: Record<string, unknown>) =>
-      selectedProjectId
-        ? api.put(`/projects/${selectedProjectId}`, values)
-        : api.post('/projects', values),
+  const saveMutation = useMutation({
+    mutationFn: (values: Record<string, unknown>) => {
+      const payload = {
+        ...values,
+        startDate: values.startDate ? (values.startDate as dayjs.Dayjs).toISOString() : null,
+        endDate:   values.endDate   ? (values.endDate   as dayjs.Dayjs).toISOString() : null,
+      }
+      return editingId ? api.put(`/projects/${editingId}`, payload) : api.post('/projects', payload)
+    },
     onSuccess: () => {
-      message.success(selectedProjectId ? 'Cập nhật dự án thành công!' : 'Tạo dự án mới thành công!')
-      setUpsertOpen(false); form.resetFields(); setSelectedProjectId(null)
+      message.success(editingId ? 'Đã cập nhật dự án' : 'Tạo dự án thành công!')
+      setModalOpen(false); form.resetFields(); setEditingId(null)
       queryClient.invalidateQueries({ queryKey: ['projects'] })
     },
     onError: (err: { response?: { data?: { message?: string } } }) =>
@@ -145,76 +148,46 @@ export default function ProjectListPage() {
     onError: () => message.error('Không thể xóa dự án này.'),
   })
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
+  // ── Handlers ─────────────────────────────────────────────────────────────
 
   function openCreate() {
-    setSelectedProjectId(null); setSelectedCustomerId(null); setFormProgress(0)
-    form.resetFields(); form.setFieldsValue({ status: 'Planning', progress: 0 })
-    setUpsertOpen(true)
+    setEditingId(null); form.resetFields()
+    form.setFieldsValue({ status: 'Planning' })
+    setModalOpen(true)
   }
 
-  function openEdit(record: Project) {
-    setSelectedProjectId(record.id)
-    setSelectedCustomerId(record.customerId)
-    setFormProgress(record.progress)
+  function openEdit(r: Project) {
+    setEditingId(r.id)
     form.setFieldsValue({
-      ...record,
-      startDate: dayjs(record.startDate),
-      endDate:   dayjs(record.endDate),
+      name:       r.name,
+      customerId: r.customerId,
+      domain:     r.domain,
+      startDate:  r.startDate && dayjs(r.startDate).isValid() ? dayjs(r.startDate) : null,
+      endDate:    r.endDate   && dayjs(r.endDate).isValid()   ? dayjs(r.endDate)   : null,
+      status:     r.status,
+      note:       r.note,
     })
-    setUpsertOpen(true)
+    setModalOpen(true)
   }
 
-  const filteredContracts = contracts?.filter(c => c.customerId === selectedCustomerId) ?? []
-
-  // ── Stats ─────────────────────────────────────────────────────────────────
-
-  const items = projectData?.items ?? []
-  const stats = {
-    total:       projectData?.total ?? 0,
-    inProgress:  items.filter(p => getStatusStr(p.status) === 'InProgress').length,
-    completed:   items.filter(p => getStatusStr(p.status) === 'Completed').length,
-    overdue:     items.filter(p => getStatusStr(p.status) !== 'Completed' && getStatusStr(p.status) !== 'Suspended' && daysUntil(p.endDate) < 0).length,
-  }
-
-  // ── Table Columns ─────────────────────────────────────────────────────────
+  // ── Columns ───────────────────────────────────────────────────────────────
 
   const columns: ColumnsType<Project> = [
     {
       title: 'Dự án',
       render: (_, r) => (
         <div>
-          <Button type="link" style={{ padding: 0, fontWeight: 700, fontSize: 14, height: 'auto' }}
-            onClick={() => navigate(`/admin/projects/${r.id}`)}>
-            {r.name}
+          <Button type="link" style={{ padding: 0, fontWeight: 600, height: 'auto', textAlign: 'left', color: '#1677ff' }}
+            onClick={() => setDrawer(r)}>
+            {fixViet(r.name)}
           </Button>
-          {r.description && (
-            <div style={{ fontSize: 11.5, color: '#8c8c8c', marginTop: 2, maxWidth: 280 }}
-              className="ellipsis-2">{r.description}</div>
-          )}
-          {r.contractCode && (
-            <Tag icon={<FileTextOutlined />} color="geekblue" style={{ fontSize: 11, marginTop: 4 }}>
-              {r.contractCode}
-            </Tag>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Khách hàng',
-      dataIndex: 'customerName',
-      width: 180,
-      render: (v: string, r: Project) => (
-        <div>
-          <Space size={4}>
-            <UserOutlined style={{ color: '#1677ff' }} />
-            <Text strong style={{ fontSize: 13 }}>{v}</Text>
-          </Space>
           {r.domain && (
-            <div style={{ fontSize: 11, color: '#0ea5e9', marginTop: 2 }}>
-              <GlobalOutlined style={{ marginRight: 3 }} />
+            <div style={{ marginTop: 2 }}>
               <a href={r.domain.startsWith('http') ? r.domain : `https://${r.domain}`}
-                target="_blank" rel="noreferrer" style={{ color: '#0ea5e9' }}>
+                target="_blank" rel="noreferrer"
+                style={{ fontSize: 11, color: '#0ea5e9' }}
+                onClick={e => e.stopPropagation()}>
+                <GlobalOutlined style={{ marginRight: 3 }} />
                 {r.domain.replace(/^https?:\/\//, '')}
               </a>
             </div>
@@ -223,75 +196,64 @@ export default function ProjectListPage() {
       ),
     },
     {
-      title: 'Thời gian',
+      title: 'Khách hàng',
       width: 200,
+      render: (_, r) => (
+        <Space size={4}>
+          <TeamOutlined style={{ color: '#8b5cf6', fontSize: 13 }} />
+          <Text style={{ fontSize: 13 }}>{fixViet(r.customerName) || <Text type="secondary">—</Text>}</Text>
+        </Space>
+      ),
+    },
+    {
+      title: 'Thời gian',
+      width: 195,
       render: (_, r) => {
-        const days = daysUntil(r.endDate)
-        const isLate = days < 0 && getStatusStr(r.status) !== 'Completed'
-        const isSoon = days >= 0 && days <= 7 && getStatusStr(r.status) === 'InProgress'
+        const start = fmtDate(r.startDate)
+        const end   = fmtDate(r.endDate)
+        const days  = daysLeft(r.endDate)
+        const late  = days !== null && days < 0 && r.status !== 'Completed' && r.status !== 'Cancelled'
+        const soon  = days !== null && days >= 0 && days <= 7 && r.status === 'InProgress'
         return (
           <div>
-            <div style={{ fontSize: 12 }}>
-              {dayjs(r.startDate).format('DD/MM/YYYY')} → {dayjs(r.endDate).format('DD/MM/YYYY')}
+            <div style={{ fontSize: 12, color: '#374151' }}>
+              {start ?? '—'} → {end ?? '—'}
             </div>
-            {isLate && (
-              <Tag color="red" icon={<WarningOutlined />} style={{ fontSize: 11, marginTop: 3 }}>
-                Quá hạn {Math.abs(days)} ngày
-              </Tag>
-            )}
-            {isSoon && (
-              <Tag color="orange" icon={<ClockCircleOutlined />} style={{ fontSize: 11, marginTop: 3 }}>
-                Còn {days} ngày
-              </Tag>
-            )}
+            {late && <Tag color="red" icon={<WarningOutlined />} style={{ fontSize: 11, marginTop: 3 }}>Quá hạn {Math.abs(days!)} ngày</Tag>}
+            {soon && <Tag color="orange" icon={<CalendarOutlined />} style={{ fontSize: 11, marginTop: 3 }}>Còn {days} ngày</Tag>}
           </div>
         )
       },
     },
     {
-      title: 'Tiến độ',
-      dataIndex: 'progress',
-      width: 160,
-      render: (v: number) => (
-        <div>
-          <Progress
-            percent={v}
-            size="small"
-            status={v === 100 ? 'success' : 'active'}
-            strokeColor={progressColor(v)}
-          />
-          <Text style={{ fontSize: 11, color: '#8c8c8c' }}>{v}% hoàn thành</Text>
-        </div>
-      ),
-    },
-    {
       title: 'Trạng thái',
-      dataIndex: 'status',
-      width: 150,
-      render: (v: string) => {
-        const def = getDef(v)
-        return <Tag icon={def.icon} color={def.color}>{def.label}</Tag>
+      width: 155,
+      render: (_, r) => {
+        const s = getS(r.status)
+        return (
+          <Badge status={s.badge} text={
+            <Tag icon={s.icon} color={s.color} style={{ margin: 0 }}>{s.label}</Tag>
+          } />
+        )
       },
     },
     {
       title: '',
-      width: 120,
+      width: 100,
       align: 'right',
       render: (_, r) => (
-        <Space size={4}>
-          <Tooltip title="Bảng Kanban">
-            <Button size="small" type="text" icon={<EyeOutlined />}
-              onClick={() => navigate(`/admin/projects/${r.id}`)} />
+        <Space size={2}>
+          <Tooltip title="Xem chi tiết">
+            <Button size="small" type="text" icon={<EyeOutlined />} style={{ color: '#0ea5e9' }}
+              onClick={() => setDrawer(r)} />
           </Tooltip>
           <Tooltip title="Chỉnh sửa">
-            <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEdit(r)} />
+            <Button size="small" type="text" icon={<EditOutlined />} style={{ color: '#8b5cf6' }}
+              onClick={() => openEdit(r)} />
           </Tooltip>
-          <Popconfirm
-            title="Xóa dự án này?"
-            description="Tất cả task thuộc dự án cũng bị xóa và không thể khôi phục."
+          <Popconfirm title="Xóa dự án này?" description="Thao tác không thể hoàn tác."
             okText="Xóa" okType="danger" cancelText="Hủy"
-            onConfirm={() => deleteMutation.mutate(r.id)}
-          >
+            onConfirm={() => deleteMutation.mutate(r.id)}>
             <Button size="small" type="text" danger icon={<DeleteOutlined />} />
           </Popconfirm>
         </Space>
@@ -299,46 +261,7 @@ export default function ProjectListPage() {
     },
   ]
 
-  // ── Mobile Card ───────────────────────────────────────────────────────────
-
-  function renderMobileCard(r: Project) {
-    const def = getDef(r.status)
-    const days = daysUntil(r.endDate)
-    const isLate = days < 0 && getStatusStr(r.status) !== 'Completed'
-    return (
-      <Card key={r.id} size="small" style={{ marginBottom: 10 }}
-        styles={{ body: { padding: '12px 14px' } }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
-          <Button type="link" style={{ padding: 0, fontWeight: 700, fontSize: 14, height: 'auto', textAlign: 'left', flex: 1 }}
-            onClick={() => navigate(`/admin/projects/${r.id}`)}>
-            {r.name}
-          </Button>
-          <Tag icon={def.icon} color={def.color}>{def.label}</Tag>
-        </div>
-        <div style={{ fontSize: 12, color: '#595959', marginBottom: 8 }}>
-          <UserOutlined style={{ marginRight: 4 }} /><Text strong>{r.customerName}</Text>
-          {r.contractCode && <Tag icon={<FileTextOutlined />} color="geekblue" style={{ marginLeft: 8, fontSize: 11 }}>{r.contractCode}</Tag>}
-        </div>
-        <div style={{ marginBottom: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: '#8c8c8c', marginBottom: 4 }}>
-            <span>{dayjs(r.startDate).format('DD/MM/YY')} → {dayjs(r.endDate).format('DD/MM/YY')}</span>
-            {isLate && <Tag color="red" style={{ fontSize: 10 }}>Quá hạn {Math.abs(days)}N</Tag>}
-          </div>
-          <Progress percent={r.progress} size="small" strokeColor={progressColor(r.progress)} />
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button size="small" icon={<EyeOutlined />} onClick={() => navigate(`/admin/projects/${r.id}`)}>Kanban</Button>
-          <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>Sửa</Button>
-          <Popconfirm title="Xóa dự án?" okText="Xóa" okType="danger" cancelText="Hủy"
-            onConfirm={() => deleteMutation.mutate(r.id)}>
-            <Button size="small" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
-        </div>
-      </Card>
-    )
-  }
-
-  // ── Render ─────────────────────────────────────────────────────────────────
+  // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -346,279 +269,246 @@ export default function ProjectListPage() {
         title="Quản lý Dự án"
         breadcrumbs={[{ title: 'Dự án & Hỗ trợ' }, { title: 'Dự án' }]}
         actions={
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            Tạo dự án mới
-          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>Tạo dự án mới</Button>
         }
       />
 
-      {/* Stats Cards */}
+      {/* Stats */}
       <Row gutter={[12, 12]}>
-        {[
-          { title: 'Tổng dự án',         value: stats.total,      color: '#1677ff', icon: <ProjectOutlined /> },
-          { title: 'Đang thực hiện',     value: stats.inProgress, color: '#0958d9', icon: <SyncOutlined spin={stats.inProgress > 0} /> },
-          { title: 'Hoàn thành',         value: stats.completed,  color: '#52c41a', icon: <CheckCircleOutlined /> },
-          { title: 'Quá hạn cần xử lý', value: stats.overdue,   color: stats.overdue > 0 ? '#ff4d4f' : '#8c8c8c', icon: <WarningOutlined /> },
-        ].map((s, i) => (
+        {stats.map((s, i) => (
           <Col xs={12} sm={6} key={i}>
-            <Card size="small">
-              <Statistic
-                title={s.title}
-                value={s.value}
-                prefix={<span style={{ color: s.color }}>{s.icon}</span>}
-                valueStyle={{ color: s.color, fontWeight: 700 }}
-              />
+            <Card size="small" bordered={false}
+              style={{ borderRadius: 12, boxShadow: '0 1px 4px rgba(0,0,0,.06)', borderTop: `3px solid ${s.color}` }}>
+              <Statistic title={<Text style={{ fontSize: 12, color: '#6b7280' }}>{s.label}</Text>}
+                value={s.value} valueStyle={{ color: s.color, fontWeight: 800, fontSize: 28 }}
+                prefix={<ProjectOutlined style={{ marginRight: 6, fontSize: 16 }} />} />
             </Card>
           </Col>
         ))}
       </Row>
 
-      {/* Filters */}
-      <Card styles={{ body: { padding: '12px 16px' } }}>
+      {/* Filter bar */}
+      <Card size="small" styles={{ body: { padding: '10px 16px' } }}>
         <Space wrap>
-          <Input
-            prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
-            placeholder="Tìm tên dự án, khách hàng..."
-            value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1) }}
-            allowClear style={{ width: 260 }}
-          />
-          <Select
-            placeholder="Trạng thái"
-            value={statusFilter}
-            onChange={v => { setStatusFilter(v); setPage(1) }}
-            allowClear style={{ width: 170 }}
-            options={STATUS_DEFS.map(s => ({ value: s.value, label: s.label }))}
-          />
-          <Select
-            placeholder="Khách hàng"
-            value={customerFilter}
-            onChange={v => { setCustomerFilter(v); setPage(1) }}
-            allowClear showSearch optionFilterProp="label"
-            style={{ width: 220 }}
-            options={customers?.map(c => ({ value: c.id, label: c.name }))}
-          />
+          <Input prefix={<SearchOutlined style={{ color: '#d1d5db' }} />}
+            placeholder="Tìm tên dự án, domain..."
+            value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}
+            allowClear style={{ width: 260 }} />
+          <Select placeholder="Trạng thái" value={filterStatus} allowClear style={{ width: 180 }}
+            options={STATUS_OPTIONS}
+            onChange={v => { setFilterStatus(v); setPage(1) }} />
+          <Select placeholder="Khách hàng" value={filterCustomer} allowClear showSearch
+            optionFilterProp="label" style={{ width: 220 }}
+            options={customers.map(c => ({ value: c.id, label: fixViet(c.name) }))}
+            onChange={v => { setFilterCustomer(v); setPage(1) }} />
+          {(search || filterStatus || filterCustomer) && (
+            <Button onClick={() => { setSearch(''); setFilterStatus(undefined); setFilterCustomer(undefined); setPage(1) }}>
+              Xóa bộ lọc
+            </Button>
+          )}
         </Space>
       </Card>
 
-      {/* Data List */}
-      <Card styles={{ body: { padding: isMobile ? 12 : 0 } }}>
-        {isLoading ? (
-          <div style={{ padding: 60, textAlign: 'center' }}><Spin size="large" /></div>
-        ) : isMobile ? (
-          <div>
-            {items.length === 0
-              ? <Empty description="Không có dự án nào." image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: 40 }} />
-              : items.map(renderMobileCard)
-            }
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-              <Button size="small" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>← Trước</Button>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, projectData?.total ?? 0)} / {projectData?.total ?? 0}
-              </Text>
-              <Button size="small" disabled={page * pageSize >= (projectData?.total ?? 0)} onClick={() => setPage(p => p + 1)}>Sau →</Button>
-            </div>
-          </div>
-        ) : (
-          <Table
-            columns={columns}
-            dataSource={items}
-            loading={false}
-            rowKey="id"
-            pagination={{
-              current: page, pageSize,
-              total: projectData?.total ?? 0,
-              showSizeChanger: true,
-              onChange: (p, ps) => { setPage(p); setPageSize(ps) },
-              showTotal: total => `Tổng: ${total} dự án`,
-            }}
-            scroll={{ x: 960 }}
-            rowClassName={r => {
-              if (getStatusStr(r.status) === 'Completed') return ''
-              return daysUntil(r.endDate) < 0 ? 'row-overdue' : ''
-            }}
-          />
-        )}
+      {/* Table */}
+      <Card styles={{ body: { padding: 0 } }}>
+        {isLoading
+          ? <div style={{ padding: 80, textAlign: 'center' }}><Spin size="large" /></div>
+          : items.length === 0
+            ? <Empty description="Không có dự án nào" image={Empty.PRESENTED_IMAGE_SIMPLE}
+                style={{ padding: '40px 0' }} />
+            : <Table
+                rowKey="id"
+                columns={columns}
+                dataSource={items}
+                size="middle"
+                scroll={{ x: 860 }}
+                loading={deleteMutation.isPending}
+                pagination={{
+                  current: page, pageSize, total: projectData?.total ?? 0,
+                  showSizeChanger: true, pageSizeOptions: ['10', '20', '50'],
+                  onChange: (p, ps) => { setPage(p); setPageSize(ps) },
+                  showTotal: t => `Tổng ${t} dự án`,
+                }}
+                onRow={r => ({ onClick: () => setDrawer(r), style: { cursor: 'pointer' } })}
+              />
+        }
       </Card>
 
-      {/* ── Create / Edit Modal ─────────────────────────────────────────────── */}
-      <Modal
+      {/* ── Detail Drawer ─────────────────────────────────────────────────── */}
+      <Drawer
+        open={!!drawer}
+        onClose={() => setDrawer(null)}
+        width={480}
         title={
           <Space>
             <ProjectOutlined style={{ color: '#1677ff' }} />
-            {selectedProjectId ? 'Chỉnh sửa dự án' : 'Tạo dự án mới'}
+            <Text strong style={{ fontSize: 15 }}>{fixViet(drawer?.name)}</Text>
           </Space>
         }
-        open={upsertOpen}
-        onCancel={() => { setUpsertOpen(false); setSelectedProjectId(null) }}
-        onOk={() => form.submit()}
-        width={720}
-        okText={selectedProjectId ? 'Lưu thay đổi' : 'Tạo dự án'}
-        cancelText="Hủy"
-        confirmLoading={upsertMutation.isPending}
-        destroyOnHidden
+        extra={
+          <Button icon={<EditOutlined />} type="primary" size="small"
+            onClick={() => { if (drawer) { setDrawer(null); openEdit(drawer) } }}>
+            Chỉnh sửa
+          </Button>
+        }
       >
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={{ status: 'Planning', progress: 0 }}
-          onFinish={values => upsertMutation.mutate({
-            ...values,
-            startDate: (values.startDate as dayjs.Dayjs).toISOString(),
-            endDate:   (values.endDate   as dayjs.Dayjs).toISOString(),
-          })}
-          style={{ marginTop: 8 }}
-        >
+        {drawer && (() => {
+          const s = getS(drawer.status)
+          const days = daysLeft(drawer.endDate)
+          const isLate = days !== null && days < 0 && drawer.status !== 'Completed' && drawer.status !== 'Cancelled'
+          const isSoon = days !== null && days >= 0 && days <= 7 && drawer.status === 'InProgress'
 
-          {/* Thông tin cơ bản */}
-          <Divider style={{ fontSize: 13, color: '#595959', marginTop: 0, marginBottom: 8 }}>
-            Thông tin cơ bản
-          </Divider>
-          <Form.Item label="Tên dự án" name="name"
-            rules={[{ required: true, message: 'Vui lòng nhập tên dự án' }]}>
-            <Input placeholder="VD: Triển khai website thương mại điện tử" size="large" />
-          </Form.Item>
-          <Form.Item label="Mô tả dự án" name="description">
-            <Input.TextArea
-              rows={2}
-              placeholder="Mô tả mục tiêu, phạm vi hoặc ghi chú quan trọng của dự án..."
-              showCount maxLength={500}
-            />
-          </Form.Item>
+          const row = (label: string, content: React.ReactNode) => (
+            <div style={{ display: 'flex', padding: '11px 0', borderBottom: '1px solid #f0f0f0' }}>
+              <Text type="secondary" style={{ width: 130, flexShrink: 0, fontSize: 13 }}>{label}</Text>
+              <div style={{ flex: 1, fontSize: 13 }}>{content}</div>
+            </div>
+          )
 
-          {/* Khách hàng & Hợp đồng */}
-          <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>
-            Khách hàng & Hợp đồng
-          </Divider>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item label="Khách hàng" name="customerId"
-                rules={[{ required: true, message: 'Vui lòng chọn khách hàng' }]}>
-                <Select
-                  showSearch optionFilterProp="label"
-                  placeholder="Chọn khách hàng..."
-                  onChange={(v: number) => {
-                    setSelectedCustomerId(v)
-                    form.setFieldsValue({ contractId: undefined })
-                  }}
-                  options={customers?.map(c => ({ value: c.id, label: `${c.name}` }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                label={
-                  <Space size={4}>
-                    <FileTextOutlined />
-                    <span>Hợp đồng liên quan</span>
-                    <Text type="secondary" style={{ fontSize: 11 }}>(tùy chọn)</Text>
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              {/* Status bar */}
+              <div style={{ marginBottom: 20 }}>
+                <Tag icon={s.icon} color={s.color} style={{ fontSize: 13, padding: '3px 10px' }}>
+                  {s.label}
+                </Tag>
+                {isLate && <Tag color="error" icon={<WarningOutlined />}>Quá hạn {Math.abs(days!)} ngày</Tag>}
+                {isSoon && <Tag color="warning" icon={<CalendarOutlined />}>Còn {days} ngày</Tag>}
+              </div>
+
+              {/* Info rows */}
+              <div style={{ flex: 1 }}>
+                {row('Tên dự án', <Text strong>{fixViet(drawer.name)}</Text>)}
+                {row('Khách hàng',
+                  drawer.customerName
+                    ? <Space size={6}><TeamOutlined style={{ color: '#8b5cf6' }} /><Text strong>{fixViet(drawer.customerName)}</Text></Space>
+                    : <Text type="secondary">—</Text>
+                )}
+                {row('Ngày bắt đầu',
+                  fmtDate(drawer.startDate)
+                    ? <Text><CalendarOutlined style={{ marginRight: 6, color: '#10b981' }} />{fmtDate(drawer.startDate)}</Text>
+                    : <Text type="secondary">—</Text>
+                )}
+                {row('Ngày kết thúc',
+                  <Space>
+                    {fmtDate(drawer.endDate)
+                      ? <Text style={{ color: isLate ? '#ef4444' : undefined }}>
+                          <CalendarOutlined style={{ marginRight: 6, color: isLate ? '#ef4444' : '#f59e0b' }} />
+                          {fmtDate(drawer.endDate)}
+                        </Text>
+                      : <Text type="secondary">—</Text>
+                    }
+                    {isLate && <Tag color="error" style={{ fontSize: 11 }}>Quá hạn</Tag>}
                   </Space>
-                }
-                name="contractId"
-              >
-                <Select
-                  placeholder={selectedCustomerId ? 'Chọn hợp đồng...' : 'Chọn khách hàng trước'}
-                  allowClear
-                  disabled={!selectedCustomerId || filteredContracts.length === 0}
-                  options={filteredContracts.map(c => ({
-                    value: c.id,
-                    label: c.name ? `${c.code} — ${c.name}` : c.code,
-                  }))}
-                  notFoundContent={
-                    selectedCustomerId
-                      ? <Text type="secondary">Khách hàng này chưa có hợp đồng nào</Text>
-                      : null
-                  }
-                />
-              </Form.Item>
-            </Col>
-          </Row>
+                )}
+                {drawer.domain && row('Domain',
+                  <a href={drawer.domain.startsWith('http') ? drawer.domain : `https://${drawer.domain}`}
+                    target="_blank" rel="noreferrer" style={{ color: '#1677ff' }}>
+                    <GlobalOutlined style={{ marginRight: 5 }} />{drawer.domain}
+                  </a>
+                )}
+                {row('Ngày tạo',
+                  fmtDate(drawer.regDate)
+                    ? <Text type="secondary">{fmtDate(drawer.regDate)}</Text>
+                    : <Text type="secondary">—</Text>
+                )}
+                {row('Mã dự án', <Text type="secondary">#{drawer.id}</Text>)}
+                {drawer.note && row('Ghi chú',
+                  <div style={{ background: '#fafafa', borderRadius: 6, padding: '8px 10px', border: '1px solid #f0f0f0' }}>
+                    <Text style={{ whiteSpace: 'pre-wrap', fontSize: 13, color: '#374151' }}>{drawer.note}</Text>
+                  </div>
+                )}
+              </div>
 
-          {/* Domain website */}
-          <Form.Item
-            label={
-              <Space size={4}>
-                <GlobalOutlined style={{ color: '#0ea5e9' }} />
-                <span>Domain website khách hàng</span>
-                <Text type="secondary" style={{ fontSize: 11 }}>(dùng để theo dõi traffic lead)</Text>
-              </Space>
-            }
-            name="domain"
-            rules={[{
-              pattern: /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/.*)?$/i,
-              message: 'Domain không hợp lệ (VD: example.com hoặc https://example.com)',
-            }]}
-          >
-            <Input
-              prefix={<GlobalOutlined style={{ color: '#bfbfbf' }} />}
-              placeholder="VD: example.com hoặc https://example.com"
-              allowClear
-            />
-          </Form.Item>
+              {/* Actions */}
+              <div style={{ display: 'flex', gap: 8, paddingTop: 20, borderTop: '1px solid #f0f0f0', marginTop: 8 }}>
+                <Button type="primary" icon={<EditOutlined />} style={{ flex: 1 }}
+                  onClick={() => { setDrawer(null); openEdit(drawer) }}>
+                  Chỉnh sửa dự án
+                </Button>
+                <Popconfirm title="Xóa dự án này?" okText="Xóa" okType="danger" cancelText="Hủy"
+                  onConfirm={() => { deleteMutation.mutate(drawer.id); setDrawer(null) }}>
+                  <Button danger icon={<DeleteOutlined />}>Xóa</Button>
+                </Popconfirm>
+              </div>
+            </div>
+          )
+        })()}
+      </Drawer>
 
-          {/* Thời gian */}
-          <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>
-            Thời gian &amp; Trạng thái
-          </Divider>
-          <Row gutter={16}>
-            <Col span={8}>
-              <Form.Item label="Ngày bắt đầu" name="startDate"
-                rules={[{ required: true, message: 'Chọn ngày bắt đầu' }]}>
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Bắt đầu" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item label="Ngày kết thúc" name="endDate"
-                rules={[{ required: true, message: 'Chọn ngày kết thúc' }]}>
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Kết thúc" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item label="Trạng thái" name="status" rules={[{ required: true }]}>
-                <Select
-                  options={STATUS_DEFS.map(s => ({
-                    value: s.value,
-                    label: (
-                      <Space size={6}>
-                        {s.icon}
-                        <span>{s.label}</span>
-                      </Space>
-                    ),
-                  }))}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          {/* Tiến độ */}
-          <Divider style={{ fontSize: 13, color: '#595959', margin: '12px 0 8px' }}>
+      {/* ── Create / Edit Modal ───────────────────────────────────────────── */}
+      <div style={{
+        display: modalOpen ? 'flex' : 'none',
+        position: 'fixed', inset: 0, zIndex: 1000,
+        background: 'rgba(0,0,0,0.45)',
+        alignItems: 'center', justifyContent: 'center',
+      }}
+        onClick={e => { if (e.target === e.currentTarget) { setModalOpen(false); setEditingId(null) } }}>
+        <Card
+          style={{ width: 620, maxHeight: '90vh', overflowY: 'auto', borderRadius: 12 }}
+          styles={{ body: { padding: '20px 24px' } }}
+          title={
             <Space>
-              Tiến độ hoàn thành
-              <Badge
-                count={`${formProgress}%`}
-                style={{ background: progressColor(formProgress), fontSize: 12, padding: '0 8px' }}
-              />
+              <ProjectOutlined style={{ color: '#1677ff' }} />
+              <Title level={5} style={{ margin: 0 }}>{editingId ? 'Chỉnh sửa dự án' : 'Tạo dự án mới'}</Title>
             </Space>
-          </Divider>
-          <Form.Item name="progress" style={{ marginBottom: 0 }}>
-            <Slider
-              min={0} max={100} step={5}
-              marks={{ 0: '0%', 25: '25%', 50: '50%', 75: '75%', 100: '100%' }}
-              tooltip={{ formatter: (v?: number) => `${v}%` }}
-              onChange={v => setFormProgress(v ?? 0)}
-              trackStyle={{ background: progressColor(formProgress) }}
-            />
-          </Form.Item>
-          <div style={{ marginTop: 8 }}>
-            <Progress
-              percent={formProgress}
-              status={formProgress === 100 ? 'success' : 'active'}
-              strokeColor={progressColor(formProgress)}
-            />
-          </div>
+          }
+          extra={
+            <Space>
+              <Button onClick={() => { setModalOpen(false); setEditingId(null) }}>Hủy</Button>
+              <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
+                {editingId ? 'Lưu thay đổi' : 'Tạo dự án'}
+              </Button>
+            </Space>
+          }
+        >
+          <Form form={form} layout="vertical" onFinish={v => saveMutation.mutate(v)}>
+            <Form.Item label="Tên dự án" name="name" rules={[{ required: true, message: 'Nhập tên dự án' }]}>
+              <Input placeholder="VD: Triển khai website thương mại..." size="large" />
+            </Form.Item>
 
-        </Form>
-      </Modal>
+            <Row gutter={16}>
+              <Col span={14}>
+                <Form.Item label="Khách hàng" name="customerId" rules={[{ required: true, message: 'Chọn khách hàng' }]}>
+                  <Select showSearch optionFilterProp="label" placeholder="Tìm và chọn khách hàng..."
+                    options={customers.map(c => ({ value: c.id, label: fixViet(c.name) }))} />
+                </Form.Item>
+              </Col>
+              <Col span={10}>
+                <Form.Item label="Trạng thái" name="status" rules={[{ required: true }]}>
+                  <Select options={STATUS_OPTIONS.map(s => ({
+                    value: s.value,
+                    label: <Space size={4}>{getS(s.value).icon} {s.label}</Space>,
+                  }))} />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <Row gutter={16}>
+              <Col span={12}>
+                <Form.Item label="Ngày bắt đầu" name="startDate">
+                  <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Chọn ngày" />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item label="Ngày kết thúc" name="endDate">
+                  <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Chọn ngày" />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <Form.Item label="Domain website" name="domain"
+              rules={[{ pattern: /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/.*)?$/i, message: 'Domain không hợp lệ' }]}>
+              <Input prefix={<GlobalOutlined style={{ color: '#d1d5db' }} />}
+                placeholder="mangxuyenviet.vn hoặc https://..." allowClear />
+            </Form.Item>
+
+            <Form.Item label="Ghi chú" name="note" style={{ marginBottom: 0 }}>
+              <Input.TextArea rows={3} placeholder="Mô tả nội dung, mục tiêu dự án..." />
+            </Form.Item>
+          </Form>
+        </Card>
+      </div>
     </div>
   )
 }

@@ -1,6 +1,5 @@
-using BizManager.Infrastructure.Data;
-using BizManager.Infrastructure.Data.Legacy;
 using BizManager.API.Authorization;
+using BizManager.Infrastructure.Data.Legacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,11 +9,10 @@ namespace BizManager.API.Controllers;
 [ApiController]
 [Route("api/projects")]
 [Authorize]
-public class ProjectController(AppDbContext db, LegacyDbContext legacy) : ControllerBase
+public class ProjectController(LegacyDbContext legacy) : ControllerBase
 {
-    private static string MapProjectStatus(int status) => status switch
+    private static string MapStatus(int status) => status switch
     {
-        0 => "Planning",
         1 => "InProgress",
         2 => "Completed",
         3 => "OnHold",
@@ -22,27 +20,27 @@ public class ProjectController(AppDbContext db, LegacyDbContext legacy) : Contro
         _ => "Planning",
     };
 
-    // ── GET: Danh sách nhân viên (from legacy TEmployee) ───────────────────────
+    private static int ParseStatus(string? s) => s switch
+    {
+        "InProgress" => 1,
+        "Completed"  => 2,
+        "OnHold"     => 3,
+        "Cancelled"  => 4,
+        _            => 0,
+    };
+
     [HttpGet("employees")]
     public async Task<IActionResult> GetEmployees()
     {
-        var items = await legacy.TEmployees
-            .AsNoTracking()
+        var items = await legacy.TEmployees.AsNoTracking()
             .Where(e => e.Status == 1)
             .OrderBy(e => e.EmpName)
-            .Select(e => new
-            {
-                id         = e.EmpID,
-                fullName   = e.EmpName,
-                empCode    = e.EmpCode,
-                phone      = e.Phone,
-            })
+            .Select(e => new { id = e.EmpID, fullName = e.EmpName, empCode = e.EmpCode, phone = e.Phone })
             .ToListAsync();
 
         return Ok(items);
     }
 
-    // ── GET: Danh sách dự án ───────────────────────────────────────────────────
     [HttpGet]
     [RequirePermission("project.view")]
     public async Task<IActionResult> GetList(
@@ -52,61 +50,63 @@ public class ProjectController(AppDbContext db, LegacyDbContext legacy) : Contro
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
-        var q = legacy.TProjects.AsQueryable();
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+
+        var q = legacy.TProjects.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
-            q = q.Where(p => p.Name.Contains(s));
+            q = q.Where(p => p.Name.Contains(s) || (p.Domain != null && p.Domain.Contains(s)));
         }
 
-        if (!string.IsNullOrWhiteSpace(status) && int.TryParse(status, out var statusInt))
-            q = q.Where(p => p.Status == statusInt);
+        if (!string.IsNullOrWhiteSpace(status))
+            q = q.Where(p => p.Status == ParseStatus(status));
 
         if (customerId.HasValue)
             q = q.Where(p => p.CustomerID == customerId.Value);
 
         var total = await q.CountAsync();
-        var items = await q
+        var rows = await q
             .OrderByDescending(p => p.RegDate)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(p => new
-            {
-                id          = p.ProjectID,
-                name        = p.Name,
-                customerId  = p.CustomerID,
-                startDate   = p.StartDate,
-                endDate     = p.EndDate,
-                domain      = p.Domain,
-                employeeId  = p.EmployeeID,
-                note        = p.Note,
-                regDate     = p.RegDate,
-                statusInt   = p.Status,
-            })
             .ToListAsync();
 
-        var mapped = items.Select(p => new
+        // Batch-load customer names (TProject.CustomerID=int, TCustomer.CustomerID=long → cast to long)
+        var customerIds = rows.Where(p => p.CustomerID.HasValue)
+            .Select(p => (long)p.CustomerID!.Value).Distinct().ToList();
+        var customerMap = await legacy.TCustomers.AsNoTracking()
+            .Where(c => customerIds.Contains(c.CustomerID))
+            .Select(c => new { id = c.CustomerID, c.CustomerName })
+            .ToDictionaryAsync(c => c.id, c => c.CustomerName);
+
+        var items = rows.Select(p => new
         {
-            p.id, p.name, p.customerId, p.startDate, p.endDate,
-            p.domain, p.employeeId, p.note, p.regDate,
-            status = MapProjectStatus(p.statusInt),
+            id           = p.ProjectID,
+            name         = p.Name,
+            customerId   = p.CustomerID,
+            customerName = p.CustomerID.HasValue && customerMap.TryGetValue((long)p.CustomerID.Value, out var cn) ? cn : "",
+            startDate    = p.StartDate,
+            endDate      = p.EndDate,
+            domain       = p.Domain,
+            employeeId   = p.EmployeeID,
+            note         = p.Note,
+            regDate      = p.RegDate,
+            status       = MapStatus(p.Status),
         });
 
-        return Ok(new { total, page, pageSize, items = mapped });
+        return Ok(new { total, page, pageSize, items });
     }
 
-    // ── GET: Chi tiết dự án (kèm tasks) ──────────────────────────────────────
     [HttpGet("{id:int}")]
     [RequirePermission("project.view")]
     public async Task<IActionResult> GetById(int id)
     {
-        var p = await legacy.TProjects.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.ProjectID == id);
-
+        var p = await legacy.TProjects.AsNoTracking().FirstOrDefaultAsync(x => x.ProjectID == id);
         if (p == null) return NotFound();
 
-        // Load customer name
         var customer = p.CustomerID.HasValue
             ? await legacy.TCustomers.AsNoTracking()
                 .Where(c => c.CustomerID == p.CustomerID.Value)
@@ -114,147 +114,64 @@ public class ProjectController(AppDbContext db, LegacyDbContext legacy) : Contro
                 .FirstOrDefaultAsync()
             : null;
 
-        // Load tasks from AppDbContext linked via LegacyProjectId
-        var tasks = await db.ProjectTasks
-            .AsNoTracking()
-            .Where(t => t.LegacyProjectId == id)
-            .OrderBy(t => t.CreatedAt)
-            .Select(t => new
-            {
-                id          = t.Id,
-                title       = t.Title,
-                description = t.Description,
-                dueDate     = t.DueDate,
-                status      = t.Status.ToString(),
-                visibleToCustomer = t.VisibleToCustomer,
-                createdAt   = t.CreatedAt,
-            })
-            .ToListAsync();
-
-        var done = tasks.Count(t => t.status == "Done");
-        var progress = tasks.Count > 0 ? (int)Math.Round((double)done / tasks.Count * 100) : 0;
-
         return Ok(new
         {
-            id           = p.ProjectID,
-            name         = p.Name,
+            id = p.ProjectID,
+            name = p.Name,
             customerName = customer?.CustomerName ?? "",
-            customerId   = p.CustomerID,
-            startDate    = p.StartDate ?? DateTime.UtcNow,
-            endDate      = p.EndDate ?? DateTime.UtcNow.AddMonths(1),
-            domain       = p.Domain,
-            employeeId   = p.EmployeeID,
-            note         = p.Note,
-            regDate      = p.RegDate,
-            status       = MapProjectStatus(p.Status),
-            progress,
-            tasks,
+            customerId = p.CustomerID,
+            startDate = p.StartDate ?? DateTime.UtcNow,
+            endDate = p.EndDate ?? DateTime.UtcNow.AddMonths(1),
+            domain = p.Domain,
+            employeeId = p.EmployeeID,
+            note = p.Note,
+            regDate = p.RegDate,
+            status = MapStatus(p.Status),
+            progress = 0,
+            tasks = Array.Empty<object>(),
         });
     }
 
-    // ── POST: Tạo task ────────────────────────────────────────────────────────
     [HttpPost("{id:int}/tasks")]
-    [RequirePermission("project.edit")]
-    public async Task<IActionResult> CreateTask(int id, [FromBody] ProjectTaskUpsertDto dto)
-    {
-        var projectExists = await legacy.TProjects.AnyAsync(p => p.ProjectID == id);
-        if (!projectExists) return NotFound();
-
-        var task = new BizManager.Domain.Entities.ProjectTask
-        {
-            LegacyProjectId   = id,
-            Title             = dto.Title.Trim(),
-            Description       = dto.Description?.Trim(),
-            DueDate           = dto.DueDate,
-            Status            = Enum.TryParse<BizManager.Domain.Entities.ProjectTaskStatus>(dto.Status, out var s) ? s : BizManager.Domain.Entities.ProjectTaskStatus.Todo,
-            VisibleToCustomer = dto.VisibleToCustomer ?? true,
-            CreatedBy         = User.Identity?.Name ?? "admin",
-        };
-
-        db.ProjectTasks.Add(task);
-        await db.SaveChangesAsync();
-
-        return Ok(new { id = task.Id, task.Title, status = task.Status.ToString() });
-    }
-
-    // ── PUT: Sửa task ─────────────────────────────────────────────────────────
     [HttpPut("{id:int}/tasks/{taskId:guid}")]
-    [RequirePermission("project.edit")]
-    public async Task<IActionResult> UpdateTask(int id, Guid taskId, [FromBody] ProjectTaskUpsertDto dto)
-    {
-        var task = await db.ProjectTasks.FirstOrDefaultAsync(t => t.Id == taskId && t.LegacyProjectId == id);
-        if (task == null) return NotFound();
-
-        task.Title             = dto.Title.Trim();
-        task.Description       = dto.Description?.Trim();
-        task.DueDate           = dto.DueDate;
-        task.Status            = Enum.TryParse<BizManager.Domain.Entities.ProjectTaskStatus>(dto.Status, out var s) ? s : task.Status;
-        task.VisibleToCustomer = dto.VisibleToCustomer ?? task.VisibleToCustomer;
-        task.ModifiedAt        = DateTime.UtcNow;
-        task.ModifiedBy        = User.Identity?.Name ?? "admin";
-
-        await db.SaveChangesAsync();
-        return NoContent();
-    }
-
-    // ── PATCH: Đổi status task ────────────────────────────────────────────────
     [HttpPatch("{id:int}/tasks/{taskId:guid}/status")]
-    [RequirePermission("project.edit")]
-    public async Task<IActionResult> PatchTaskStatus(int id, Guid taskId, [FromBody] TaskStatusDto dto)
-    {
-        var task = await db.ProjectTasks.FirstOrDefaultAsync(t => t.Id == taskId && t.LegacyProjectId == id);
-        if (task == null) return NotFound();
-
-        if (Enum.TryParse<BizManager.Domain.Entities.ProjectTaskStatus>(dto.Status, out var s))
-        {
-            task.Status     = s;
-            task.ModifiedAt = DateTime.UtcNow;
-            task.ModifiedBy = User.Identity?.Name ?? "admin";
-            await db.SaveChangesAsync();
-        }
-
-        return Ok(new { id = task.Id, status = task.Status.ToString() });
-    }
-
-    // ── DELETE: Xóa task ──────────────────────────────────────────────────────
     [HttpDelete("{id:int}/tasks/{taskId:guid}")]
     [RequirePermission("project.edit")]
-    public async Task<IActionResult> DeleteTask(int id, Guid taskId)
-    {
-        var task = await db.ProjectTasks.FirstOrDefaultAsync(t => t.Id == taskId && t.LegacyProjectId == id);
-        if (task == null) return NotFound();
+    public IActionResult ProjectTasksNotSupported()
+        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "AppClean.TProject khong co bang task rieng." });
 
-        db.ProjectTasks.Remove(task);
-        await db.SaveChangesAsync();
-        return NoContent();
-    }
-
-    // ── POST: Tạo dự án ───────────────────────────────────────────────────────
     [HttpPost]
     [RequirePermission("project.create")]
     public async Task<IActionResult> Create([FromBody] LegacyProjectUpsertDto dto)
     {
         var project = new TProject
         {
-            Name           = dto.Name.Trim(),
-            CustomerID     = dto.CustomerId,
-            StartDate      = dto.StartDate,
-            EndDate        = dto.EndDate,
-            Domain         = dto.Domain?.Trim(),
-            EmployeeID     = dto.EmployeeId,
-            Note           = dto.Note?.Trim(),
-            Status         = dto.StatusInt,
-            RegDate        = DateTime.UtcNow,
+            Name          = dto.Name.Trim(),
+            CustomerID    = dto.CustomerId,
+            StartDate     = dto.StartDate,
+            EndDate       = dto.EndDate,
+            Domain        = dto.Domain?.Trim(),
+            EmployeeID    = dto.EmployeeId,
+            Note          = dto.Note?.Trim(),
+            Status        = ParseStatus(dto.Status),
+            RegDate       = DateTime.UtcNow,
+            SortOrder     = 0,
+            ProjectTypeID = 0,
         };
 
-        legacy.TProjects.Add(project);
-        await legacy.SaveChangesAsync();
+        try
+        {
+            legacy.TProjects.Add(project);
+            await legacy.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { message = $"Không thể tạo dự án: {ex.InnerException?.Message ?? ex.Message}" });
+        }
 
-        return CreatedAtAction(nameof(GetById), new { id = project.ProjectID },
-            new { id = project.ProjectID, name = project.Name });
+        return CreatedAtAction(nameof(GetById), new { id = project.ProjectID }, new { id = project.ProjectID, name = project.Name });
     }
 
-    // ── PUT: Cập nhật dự án ───────────────────────────────────────────────────
     [HttpPut("{id:int}")]
     [RequirePermission("project.edit")]
     public async Task<IActionResult> Update(int id, [FromBody] LegacyProjectUpsertDto dto)
@@ -269,13 +186,12 @@ public class ProjectController(AppDbContext db, LegacyDbContext legacy) : Contro
         project.Domain     = dto.Domain?.Trim();
         project.EmployeeID = dto.EmployeeId;
         project.Note       = dto.Note?.Trim();
-        project.Status     = dto.StatusInt;
+        project.Status     = ParseStatus(dto.Status);
 
         await legacy.SaveChangesAsync();
         return NoContent();
     }
 
-    // ── DELETE: Xóa dự án ─────────────────────────────────────────────────────
     [HttpDelete("{id:int}")]
     [RequirePermission("project.delete")]
     public async Task<IActionResult> Delete(int id)
@@ -288,99 +204,62 @@ public class ProjectController(AppDbContext db, LegacyDbContext legacy) : Contro
         return NoContent();
     }
 
-    // ── Customer portal views (scoped by username lookup in AppDbContext) ──────
-
     [HttpGet("/api/portal/projects")]
     public async Task<IActionResult> GetPortalList()
     {
-        var username = User.Identity?.Name;
-        if (string.IsNullOrEmpty(username)) return Forbid();
+        var customer = await GetPortalCustomer();
+        if (customer == null) return Forbid();
 
-        var user = await db.Users.AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Username == username);
-        if (user?.CustomerId == null) return Forbid();
-
-        // Portal projects are in AppDbContext (BizManager-owned)
-        var items = await db.Projects
-            .Where(p => p.CustomerId == user.CustomerId)
-            .OrderByDescending(p => p.CreatedAt)
+        var items = await legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == customer.CustomerID)
+            .OrderByDescending(p => p.RegDate)
             .Select(p => new
             {
-                p.Id,
+                Id = p.ProjectID,
                 p.Name,
-                p.Description,
                 p.StartDate,
                 p.EndDate,
-                p.Progress,
-                status    = p.Status.ToString(),
-                p.CreatedAt
+                Progress = 0,
+                status = MapStatus(p.Status),
+                CreatedAt = p.RegDate
             })
             .ToListAsync();
 
         return Ok(items);
     }
 
-    [HttpGet("/api/portal/projects/{id:guid}")]
-    public async Task<IActionResult> GetPortalById(Guid id)
+    [HttpGet("/api/portal/projects/{id:int}")]
+    public async Task<IActionResult> GetPortalById(int id)
     {
-        var username = User.Identity?.Name;
-        if (string.IsNullOrEmpty(username)) return Forbid();
+        var customer = await GetPortalCustomer();
+        if (customer == null) return Forbid();
 
-        var user = await db.Users.AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Username == username);
-        if (user?.CustomerId == null) return Forbid();
-
-        var project = await db.Projects
-            .Include(p => p.Tasks.Where(t => t.VisibleToCustomer == true).OrderBy(t => t.CreatedAt))
-                .ThenInclude(t => t.AssignedEmployee)
-            .Where(p => p.Id == id && p.CustomerId == user.CustomerId)
-            .FirstOrDefaultAsync();
-
+        var project = await legacy.TProjects.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.ProjectID == id && p.CustomerID == customer.CustomerID);
         if (project == null) return NotFound();
 
         return Ok(new
         {
-            project.Id,
+            Id = project.ProjectID,
             project.Name,
-            project.Description,
             project.StartDate,
             project.EndDate,
-            project.Progress,
-            status = project.Status.ToString(),
-            project.CreatedAt,
-            tasks = project.Tasks.Select(t => new
-            {
-                t.Id,
-                t.Title,
-                t.Description,
-                assignedEmployeeName = t.AssignedEmployee != null ? t.AssignedEmployee.FullName : null,
-                t.DueDate,
-                status = t.Status.ToString(),
-                t.CreatedAt
-            })
+            Progress = 0,
+            status = MapStatus(project.Status),
+            CreatedAt = project.RegDate,
+            tasks = Array.Empty<object>()
         });
+    }
+
+    private Task<TCustomer?> GetPortalCustomer()
+    {
+        var username = User.Identity?.Name;
+        return string.IsNullOrWhiteSpace(username)
+            ? Task.FromResult<TCustomer?>(null)
+            : legacy.TCustomers.AsNoTracking().FirstOrDefaultAsync(c => c.Login_UserName == username);
     }
 }
 
-// ── DTOs ───────────────────────────────────────────────────────────────────────
-
-public record ProjectTaskUpsertDto(
-    string Title,
-    string? Description,
-    string? Status,
-    DateTime? DueDate,
-    bool? VisibleToCustomer
-);
-
+public record ProjectTaskUpsertDto(string Title, string? Description, string? Status, DateTime? DueDate, bool? VisibleToCustomer);
 public record TaskStatusDto(string Status);
-
-public record LegacyProjectUpsertDto(
-    string Name,
-    int? CustomerId,
-    DateTime? StartDate,
-    DateTime? EndDate,
-    string? Domain,
-    int? EmployeeId,
-    string? Note,
-    int StatusInt
-);
+public record LegacyProjectUpsertDto(string Name, int? CustomerId, DateTime? StartDate, DateTime? EndDate, string? Domain, int? EmployeeId, string? Note, string? Status);

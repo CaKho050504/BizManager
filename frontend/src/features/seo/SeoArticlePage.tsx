@@ -76,8 +76,7 @@ interface ArticleFormValues {
 }
 
 interface GenerateFormValues {
-  keywordId: string
-  categoryId?: string
+  keywordIds: string[]
   title?: string
   instructions?: string
 }
@@ -358,16 +357,24 @@ export default function SeoArticlePage() {
   })
 
   const generateMutation = useMutation({
-    mutationFn: (values: GenerateFormValues) => api.post('/seo/articles/generate', {
-      ...values,
-      categoryId: values.categoryId || null,
-    }),
-    onSuccess: async () => {
-      message.success('Đã sinh bài viết AI')
+    mutationFn: (values: GenerateFormValues) => api.post('/seo/articles/generate/batch', {
+      keywordIds:   values.keywordIds.map(id => parseInt(id)),
+      title:        values.title || null,
+      instructions: values.instructions || null,
+    }, { timeout: 600_000 }),
+    onSuccess: async (res) => {
+      const d = res.data as { success: number; failed: number; message: string; errors: string[] }
+      if (d.failed === 0) {
+        message.success(d.message)
+      } else {
+        message.warning(`${d.message}${d.errors.length ? ` — Lỗi: ${d.errors[0]}` : ''}`)
+      }
       setGenerateOpen(false)
       generateForm.resetFields()
+      setGenCustomerId(undefined)
       await queryClient.invalidateQueries({ queryKey: ['seo-articles'] })
     },
+    onError: () => message.error('Sinh bài thất bại. Vui lòng thử lại.'),
   })
 
   const openCreate = () => {
@@ -885,48 +892,96 @@ export default function SeoArticlePage() {
       </Modal>
 
       <Modal
-        title="Sinh bài viết AI"
+        title={<Space><RobotOutlined style={{ color: '#722ed1' }} /><span>Sinh bài viết AI hàng loạt</span></Space>}
         open={generateOpen}
         onCancel={() => { setGenerateOpen(false); setGenCustomerId(undefined); generateForm.resetFields() }}
         onOk={() => generateForm.submit()}
         okText={generateMutation.isPending ? 'Đang sinh bài...' : 'Sinh bài'}
+        okButtonProps={{ icon: <RobotOutlined />, disabled: generateMutation.isPending }}
         confirmLoading={generateMutation.isPending}
-        width={580}
+        width={600}
+        destroyOnClose
       >
-        <Form form={generateForm} layout="vertical" onFinish={values => generateMutation.mutate(values)}
-          style={{ marginTop: 8 }}>
-          {/* Bước 1: Chọn khách hàng để lọc từ khóa */}
-          <Form.Item label={<span><UserOutlined style={{ marginRight: 4, color: '#1677ff' }} />Khách hàng <span style={{ color: '#94a3b8', fontSize: 11 }}>(lọc từ khóa)</span></span>}>
+        {generateMutation.isPending && (
+          <div style={{ background: '#f9f0ff', border: '1px solid #d3adf7', borderRadius: 8, padding: '10px 14px', marginBottom: 16 }}>
+            <Space>
+              <span style={{ fontSize: 16 }}>⏳</span>
+              <span style={{ color: '#722ed1', fontSize: 13 }}>
+                Đang sinh bài... AI đang xử lý lần lượt từng từ khóa, vui lòng không đóng trang.
+              </span>
+            </Space>
+          </div>
+        )}
+
+        <Form form={generateForm} layout="vertical" onFinish={values => generateMutation.mutate(values)}>
+          {/* Lọc theo khách hàng */}
+          <Form.Item label={
+            <Space size={4}>
+              <UserOutlined style={{ color: '#1677ff' }} />
+              <span>Khách hàng</span>
+              <span style={{ color: '#94a3b8', fontSize: 11 }}>(lọc từ khóa)</span>
+            </Space>
+          }>
             <Select
               allowClear showSearch optionFilterProp="label"
-              placeholder="Chọn khách hàng..."
+              placeholder="Chọn khách hàng để lọc từ khóa..."
               value={genCustomerId}
               onChange={(v: number | undefined) => {
                 setGenCustomerId(v)
-                generateForm.setFieldValue('keywordId', undefined)
+                generateForm.setFieldValue('keywordIds', [])
               }}
               options={customers.map(c => ({ value: c.id, label: c.name }))}
             />
           </Form.Item>
 
-          {/* Bước 2: Chọn từ khóa */}
-          <Form.Item name="keywordId" label={
-            <span>* Từ khóa {genCustomerId
-              ? <Tag color="blue" style={{ fontSize: 10 }}>Theo khách hàng</Tag>
-              : <Tag style={{ fontSize: 10 }}>Tất cả</Tag>}
-            </span>
-          } rules={[{ required: true, message: 'Vui lòng chọn từ khóa' }]}>
-            <Select showSearch optionFilterProp="label"
-              placeholder="Chọn từ khóa..."
-              options={genKeywordOptions} />
+          {/* Multi-select từ khóa */}
+          <Form.Item
+            name="keywordIds"
+            label={
+              <Space size={4}>
+                <span style={{ color: '#ff4d4f' }}>*</span>
+                <span>Từ khóa</span>
+                {genCustomerId
+                  ? <Tag color="blue" style={{ fontSize: 10 }}>Theo khách hàng</Tag>
+                  : <Tag style={{ fontSize: 10 }}>Tất cả</Tag>
+                }
+                <Tag color="purple" style={{ fontSize: 10 }}>Chọn nhiều</Tag>
+              </Space>
+            }
+            rules={[{ required: true, type: 'array', min: 1, message: 'Chọn ít nhất 1 từ khóa' }]}
+          >
+            <Select
+              mode="multiple"
+              showSearch
+              optionFilterProp="label"
+              placeholder="Chọn 1 hoặc nhiều từ khóa..."
+              maxTagCount={5}
+              options={genKeywordOptions}
+              allowClear
+            />
           </Form.Item>
 
-          <Form.Item name="title" label="Tiêu đề bài viết">
-            <Input placeholder="Bỏ trống → tự dùng từ khóa làm tiêu đề" />
+          {/* Tiêu đề — áp dụng khi chọn 1 từ khóa */}
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, cur) => prev.keywordIds !== cur.keywordIds}
+          >
+            {({ getFieldValue }) => {
+              const ids: string[] = getFieldValue('keywordIds') ?? []
+              return ids.length <= 1 ? (
+                <Form.Item name="title" label="Tiêu đề bài viết" style={{ marginBottom: 12 }}>
+                  <Input placeholder="Bỏ trống → tự dùng từ khóa làm tiêu đề" />
+                </Form.Item>
+              ) : (
+                <div style={{ background: '#f5f5f5', borderRadius: 6, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: '#8c8c8c' }}>
+                  Đang chọn <strong style={{ color: '#722ed1' }}>{ids.length} từ khóa</strong> — mỗi bài sẽ dùng tên từ khóa làm tiêu đề
+                </div>
+              )
+            }}
           </Form.Item>
 
-          <Form.Item name="instructions" label="Yêu cầu thêm cho AI">
-            <Input.TextArea rows={4}
+          <Form.Item name="instructions" label="Yêu cầu thêm cho AI" style={{ marginBottom: 0 }}>
+            <Input.TextArea rows={3}
               placeholder="VD: Viết theo tone chuyên nghiệp, nhấn mạnh giá cả, có phần FAQ..." />
           </Form.Item>
         </Form>
