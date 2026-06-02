@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react'
 import {
   Alert, Badge, Button, Card, Col, DatePicker,
   Descriptions, Divider, Drawer, Empty, Input, InputNumber, List, Row,
-  Select, Skeleton, Space, Spin, Statistic, Table, Tag, Tooltip, Typography,
+  Select, Skeleton, Space, Spin, Statistic, Table, Tag, Tooltip, Typography, message
 } from 'antd'
 import {
   CloseOutlined, FileTextOutlined, FilterOutlined, GlobalOutlined,
   ReloadOutlined, SearchOutlined, SortAscendingOutlined, TrophyOutlined,
+  CalendarOutlined, CopyOutlined, BookOutlined,
+
 } from '@ant-design/icons'
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
@@ -590,7 +592,13 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [page, setPage]             = useState(1)
   const [pageSize, setPageSize]     = useState(20)
-  const [viewArt, setViewArt]       = useState<any | null>(null)
+  const [viewArtId, setViewArtId]   = useState<number | null>(null)
+
+  const { data: detailArt, isFetching: detailArtLoading } = useQuery({
+    queryKey: ['portal-seo-article-detail', viewArtId],
+    enabled: !!viewArtId,
+    queryFn: () => api.get(`/portal/seo/articles/${viewArtId}`).then(r => r.data),
+  })
 
   // Debounce search input
   useEffect(() => {
@@ -688,7 +696,7 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
           <Button
             type="link"
             style={{ padding: 0, fontWeight: 700, fontSize: 13, height: 'auto', textAlign: 'left', color: '#1e293b' }}
-            onClick={() => setViewArt(r)}
+            onClick={() => setViewArtId(r.id)}
             onMouseEnter={e => { e.currentTarget.style.color = '#1677ff'; }}
             onMouseLeave={e => { e.currentTarget.style.color = '#1e293b'; }}
           >
@@ -907,79 +915,245 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
         title={
           <Space>
             <FileTextOutlined style={{ color: '#fa8c16' }} />
-            <Text strong style={{ fontSize: 15 }}>Chi tiết bài viết SEO</Text>
+            <Text strong style={{ fontSize: 16 }}>Chi tiết bài viết SEO</Text>
+            {detailArt && (
+              <Tag color={ARTICLE_STATUS_COLOR[detailArt.statusLabel] ?? 'default'} style={{ borderRadius: 12, marginLeft: 8 }}>
+                {detailArt.statusLabel}
+              </Tag>
+            )}
           </Space>
         }
-        open={!!viewArt}
-        onClose={() => setViewArt(null)}
-        width={580}
+        open={!!viewArtId}
+        onClose={() => setViewArtId(null)}
+        width={760}
         footer={null}
+        destroyOnClose
       >
-        {viewArt && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            {/* Nội dung chính bài viết */}
+        {detailArtLoading ? (
+          <div style={{ padding: '60px 0', textAlign: 'center' }}><Spin size="large" /></div>
+        ) : detailArt ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+            {/* Tiêu đề chính */}
             <div>
-              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Tiêu đề bài viết</Text>
-              <Text strong style={{ fontSize: 16, display: 'block', color: '#0f172a', lineHeight: 1.4 }}>
-                {viewArt.title || '(Chưa có tiêu đề)'}
+              <span style={{ fontSize: 12, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>Tiêu đề bài viết</span>
+              <Text strong style={{ fontSize: 18, display: 'block', color: '#0f172a', lineHeight: 1.4, marginTop: 4 }}>
+                {detailArt.title || '(Chưa có tiêu đề)'}
               </Text>
+              {detailArt.keyword && (
+                <div style={{ marginTop: 10 }}>
+                  <span style={{ fontSize: 11, color: '#64748b', marginRight: 8, fontWeight: 600 }}>Từ khóa liên quan:</span>
+                  <Tag color="blue" style={{ fontSize: 12, borderRadius: 6, padding: '3px 10px', whiteSpace: 'normal', height: 'auto', wordBreak: 'break-word', display: 'inline-block', maxWidth: '100%' }}>
+                    {detailArt.keyword}
+                  </Tag>
+                </div>
+              )}
             </div>
 
-            <Card size="small" style={{ borderRadius: 8, background: '#f8fafc' }}>
-              <Descriptions column={2} size="small" styles={{ label: { fontSize: 12, color: '#64748b' }, content: { fontSize: 13 } }}>
-                <Descriptions.Item label="Từ khóa liên quan">
-                  {viewArt.keyword ? <Tag color="blue">{viewArt.keyword}</Tag> : <Text type="secondary">—</Text>}
-                </Descriptions.Item>
-                <Descriptions.Item label="Trạng thái">
-                  <Tag color={ARTICLE_STATUS_COLOR[viewArt.statusLabel] ?? 'default'}>{viewArt.statusLabel}</Tag>
-                </Descriptions.Item>
-                <Descriptions.Item label="Ngày tạo">
-                  {viewArt.createdAt ? dayjs(viewArt.createdAt).format('DD/MM/YYYY') : '—'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Hoàn thành">
-                  {viewArt.finishedAt ? (
-                    <span style={{ color: '#10b981', fontWeight: 600 }}>{dayjs(viewArt.finishedAt).format('DD/MM/YYYY')}</span>
-                  ) : (
-                    <Text type="secondary">Chưa xong</Text>
-                  )}
-                </Descriptions.Item>
-              </Descriptions>
-            </Card>
-
-            {/* Thông tin thẻ SEO */}
-            <div>
-              <div style={{ marginBottom: 12 }}>
-                <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4, color: '#475569' }}>Tiêu đề SEO (Meta Title)</Text>
-                <Card size="small" style={{ borderRadius: 6, background: '#fafafa', border: '1px solid #e2e8f0' }}>
-                  <Text style={{ fontSize: 13, color: '#334155' }}>{viewArt.metaTitle || <Text type="secondary" italic style={{ fontSize: 12 }}>Chưa thiết lập Meta Title</Text>}</Text>
-                </Card>
-              </div>
-
+            {/* Grid Thông tin nhanh */}
+            <div style={{ 
+              background: '#f8fafc', 
+              borderRadius: 12, 
+              padding: '16px 20px', 
+              border: '1px solid #e2e8f0',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: 16
+            }}>
               <div>
-                <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4, color: '#475569' }}>Mô tả chuẩn SEO (Meta Description)</Text>
-                <Card size="small" style={{ borderRadius: 6, background: '#fafafa', border: '1px solid #e2e8f0' }}>
-                  <Text style={{ fontSize: 13, color: '#334155', lineHeight: 1.5 }}>{viewArt.metaDesc || <Text type="secondary" italic style={{ fontSize: 12 }}>Chưa thiết lập Meta Description</Text>}</Text>
-                </Card>
+                <span style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Số lượng từ</span>
+                <Space size={4} style={{ color: '#0f172a', fontWeight: 600 }}>
+                  <BookOutlined style={{ color: '#0ea5e9' }} />
+                  <span>{detailArt.content ? detailArt.content.replace(/<[^>]*>/g, '').trim().split(/\s+/).filter(Boolean).length : 0} từ</span>
+                </Space>
+              </div>
+              <div>
+                <span style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Ngày tạo bài</span>
+                <Space size={4} style={{ color: '#0f172a' }}>
+                  <CalendarOutlined style={{ color: '#64748b' }} />
+                  <span>{detailArt.createdAt ? dayjs(detailArt.createdAt).format('DD/MM/YYYY') : '—'}</span>
+                </Space>
+              </div>
+              <div>
+                <span style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Ngày hoàn thành</span>
+                <Space size={4}>
+                  <CalendarOutlined style={{ color: '#10b981' }} />
+                  {detailArt.finishedAt ? (
+                    <span style={{ color: '#10b981', fontWeight: 600 }}>{dayjs(detailArt.finishedAt).format('DD/MM/YYYY')}</span>
+                  ) : (
+                    <Text type="secondary" italic>Chưa hoàn thành</Text>
+                  )}
+                </Space>
               </div>
             </div>
 
-            {/* Link xem thực tế */}
-            {viewArt.link && (
-              <div style={{ marginTop: 10 }}>
-                <Button 
-                  type="primary" 
-                  icon={<GlobalOutlined />} 
-                  href={viewArt.link} 
-                  target="_blank" 
-                  rel="noreferrer"
-                  block
-                  style={{ height: 40, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600 }}
-                >
-                  Đi tới trang bài viết thực tế
-                </Button>
+            {/* Giả lập kết quả tìm kiếm Google (Google SERP Preview) */}
+            <div>
+              <span style={{ fontSize: 12, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600, display: 'block', marginBottom: 8 }}>
+                Xem trước hiển thị trên Google Search
+              </span>
+              <div style={{
+                background: '#ffffff',
+                border: '1px solid #dadce0',
+                borderRadius: 8,
+                padding: '16px 20px',
+                boxShadow: '0 1px 6px rgba(32,33,36,0.06)',
+                fontFamily: 'arial, sans-serif',
+                maxWidth: '650px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                  <div style={{ 
+                    width: 26, 
+                    height: 26, 
+                    borderRadius: '50%', 
+                    background: '#f1f3f4', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    fontSize: 12
+                  }}>
+                    🌐
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    <span style={{ fontSize: 12, color: '#202124', lineHeight: '16px' }}>Trang web của bạn</span>
+                    <span style={{ fontSize: 11, color: '#5f6368', lineHeight: '16px', wordBreak: 'break-all' }}>
+                      {detailArt.link || 'https://domain.com/bai-viet-seo'}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ margin: '4px 0' }}>
+                  {detailArt.link ? (
+                    <a 
+                      href={detailArt.link} 
+                      target="_blank" 
+                      rel="noreferrer" 
+                      style={{ 
+                        fontSize: 19, 
+                        color: '#1a0dab', 
+                        textDecoration: 'none', 
+                        lineHeight: '24px', 
+                        fontWeight: 400 
+                      }}
+                      onMouseEnter={e => e.currentTarget.style.textDecoration = 'underline'}
+                      onMouseLeave={e => e.currentTarget.style.textDecoration = 'none'}
+                    >
+                      {detailArt.metaTitle || detailArt.title || 'Chưa thiết lập Meta Title'}
+                    </a>
+                  ) : (
+                    <span style={{ fontSize: 19, color: '#1a0dab', lineHeight: '24px' }}>
+                      {detailArt.metaTitle || detailArt.title || 'Chưa thiết lập Meta Title'}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 14, color: '#4d5156', lineHeight: '20px', wordBreak: 'break-word', marginTop: 4 }}>
+                  {detailArt.metaDesc || 'Chưa thiết lập Meta Description. Google sẽ tự động trích xuất nội dung từ bài viết của bạn để hiển thị.'}
+                </div>
               </div>
-            )}
+            </div>
+
+            {/* Nội dung bài viết */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <style dangerouslySetInnerHTML={{ __html: `
+                .seo-article-content {
+                  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+                }
+                .seo-article-content img {
+                  max-width: 100%;
+                  height: auto;
+                  border-radius: 8px;
+                  margin: 16px auto;
+                  display: block;
+                  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+                }
+                .seo-article-content p {
+                  margin-bottom: 1.5em;
+                  line-height: 1.8;
+                }
+                .seo-article-content ul, .seo-article-content ol {
+                  margin-bottom: 1.5em;
+                  padding-left: 24px;
+                }
+                .seo-article-content li {
+                  margin-bottom: 0.6em;
+                  line-height: 1.8;
+                }
+                .seo-article-content h2, .seo-article-content h3 {
+                  margin-top: 1.8em;
+                  margin-bottom: 0.8em;
+                  color: #0f172a;
+                  font-weight: 700;
+                }
+                .seo-article-content h2 {
+                  font-size: 18px;
+                }
+                .seo-article-content h3 {
+                  font-size: 16px;
+                }
+              `}} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
+                  Nội dung chi tiết bài viết
+                </span>
+                <Space>
+                  {detailArt.link && (
+                    <Button 
+                      type="link" 
+                      size="small" 
+                      icon={<GlobalOutlined />} 
+                      href={detailArt.link} 
+                      target="_blank" 
+                      rel="noreferrer"
+                      style={{ fontSize: 12 }}
+                    >
+                      Xem thực tế
+                    </Button>
+                  )}
+                  <Button 
+                    size="small" 
+                    icon={<CopyOutlined />} 
+                    onClick={() => {
+                      const rawText = detailArt.content ? detailArt.content.replace(/<[^>]*>/g, '') : '';
+                      navigator.clipboard.writeText(rawText);
+                      message.success('Đã sao chép nội dung bài viết (văn bản thuần)')
+                    }}
+                    style={{ fontSize: 12 }}
+                  >
+                    Sao chép
+                  </Button>
+                </Space>
+              </div>
+
+              {detailArt.content ? (
+                <div 
+                  className="seo-article-content"
+                  dangerouslySetInnerHTML={{ __html: detailArt.content }}
+                  style={{
+                    lineHeight: 1.8,
+                    padding: '24px',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: 12,
+                    background: '#ffffff', 
+                    color: '#334155', 
+                    fontSize: '14.5px',
+                    maxHeight: '400px',
+                    overflowY: 'auto',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
+                  }}
+                />
+              ) : (
+                <div style={{ 
+                  padding: '40px 0', 
+                  textAlign: 'center', 
+                  background: '#f8fafc', 
+                  borderRadius: 12, 
+                  border: '1px dashed #e2e8f0' 
+                }}>
+                  <Text type="secondary" italic>Bài viết này chưa được cập nhật nội dung chi tiết.</Text>
+                </div>
+              )}
+            </div>
           </div>
+        ) : (
+          <Empty description="Không tìm thấy bài viết" />
         )}
       </Drawer>
     </div>

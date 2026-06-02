@@ -248,6 +248,55 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         return Ok(new { total, items = result, statusCounts });
     }
 
+    [HttpGet("/api/portal/seo/articles/{id:long}")]
+    public async Task<IActionResult> GetArticleById(long id)
+    {
+        if (!TryGetCustomerId(out var customerId))
+            return Forbid();
+
+        var projectIds = await legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId)
+            .Select(p => p.ProjectID)
+            .ToListAsync();
+
+        if (projectIds.Count == 0)
+            return NotFound();
+
+        var keywordIds = await legacy.TSeoKeywords.AsNoTracking()
+            .Where(k => k.SEO_ID.HasValue && projectIds.Contains(k.SEO_ID.Value))
+            .Select(k => k.ID_Keyword)
+            .ToListAsync();
+
+        if (keywordIds.Count == 0)
+            return NotFound();
+
+        var a = await legacy.TSeoBaiViets.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ID_BaiViet == id && x.ID_Keyword.HasValue && keywordIds.Contains(x.ID_Keyword.Value));
+
+        if (a == null)
+            return NotFound();
+
+        var keywordName = await legacy.TSeoKeywords.AsNoTracking()
+            .Where(k => k.ID_Keyword == a.ID_Keyword)
+            .Select(k => k.Keyword)
+            .FirstOrDefaultAsync();
+
+        return Ok(new
+        {
+            id          = a.ID_BaiViet,
+            title       = a.Title,
+            content     = a.Content,
+            metaTitle   = a.MetaTitle,
+            metaDesc    = a.MetaDescription,
+            link        = a.Link_Detail,
+            status      = a.Status,
+            statusLabel = a.Status == 3 ? "Đã đăng" : a.Status == 2 ? "Chờ duyệt" : a.Status == 1 ? "Đang làm" : "Nháp",
+            createdAt   = a.Create_Date,
+            finishedAt  = a.Finish_Date,
+            keyword     = keywordName,
+        });
+    }
+
     // ── GET: Báo cáo SEO của riêng khách hàng ───────────────────────────────
     [HttpGet("/api/portal/seo/report")]
     public async Task<IActionResult> GetSeoReport([FromQuery] int year = 0)
