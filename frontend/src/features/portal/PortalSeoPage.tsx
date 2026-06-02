@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Alert, Badge, Button, Card, Col, DatePicker,
   Descriptions, Divider, Drawer, Empty, Input, InputNumber, List, Row,
@@ -12,7 +12,7 @@ import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Legend, ResponsiveContainer,
 } from 'recharts'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
@@ -79,7 +79,9 @@ function ActiveFilters({ filters, onRemove }: {
 // KEYWORDS TAB
 // ─────────────────────────────────────────────────────────────────────────────
 function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isReportLoading: boolean }) {
+  const navigate = useNavigate()
   const [search, setSearch]         = useState('')
+  const [tempSearch, setTempSearch] = useState('')
   const [status, setStatus]         = useState<string | undefined>()
   const [group, setGroup]           = useState<string | undefined>()
   const [tier, setTier]             = useState<string | undefined>()
@@ -90,6 +92,15 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [page, setPage]             = useState(1)
   const [pageSize, setPageSize]     = useState(20)
+
+  // Debounce search input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(tempSearch)
+      setPage(1)
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [tempSearch])
 
   // Drawer xem chi tiết từ khóa + bài viết
   const [viewKw, setViewKw]         = useState<KeywordItem | null>(null)
@@ -127,7 +138,7 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
   const groups: string[] = data?.groups ?? []
 
   function resetAll() {
-    setSearch(''); setStatus(undefined); setGroup(undefined); setTier(undefined)
+    setTempSearch(''); setStatus(undefined); setGroup(undefined); setTier(undefined)
     setMinRank(null); setMaxRank(null); setSortBy('rank'); setSortDir('asc')
     setPage(1)
   }
@@ -157,12 +168,23 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
       title: 'Từ khóa', dataIndex: 'keyword',
       render: (v: string, r: KeywordItem) => (
         <div>
-          <Button
-            type="link" style={{ padding: 0, fontWeight: 700, fontSize: 13, height: 'auto', textAlign: 'left' }}
-            onClick={() => setViewKw(r)}
-          >
-            {v}
-          </Button>
+          <Space size={4}>
+            <Button
+              type="link" style={{ padding: 0, fontWeight: 700, fontSize: 13, height: 'auto', textAlign: 'left' }}
+              onClick={() => setViewKw(r)}
+            >
+              {v}
+            </Button>
+            <Tooltip title="Xem các bài viết gắn với từ khóa này">
+              <Button
+                type="text"
+                size="small"
+                icon={<FileTextOutlined style={{ color: '#1677ff', fontSize: 13 }} />}
+                style={{ padding: '0 4px', height: 22 }}
+                onClick={() => navigate(`/portal/seo/articles?keyword=${encodeURIComponent(r.keyword || '')}`)}
+              />
+            </Tooltip>
+          </Space>
           {r.group && <Tag style={{ marginLeft: 6, fontSize: 10, borderRadius: 10 }}>{r.group}</Tag>}
           {r.link && (
             <div style={{ marginTop: 2 }}>
@@ -281,8 +303,8 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <Input.Search
             placeholder="Tìm từ khóa..."
-            allowClear value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1) }}
+            allowClear value={tempSearch}
+            onChange={e => { setTempSearch(e.target.value) }}
             style={{ width: 220 }}
           />
           <Select allowClear placeholder="Trạng thái" value={status}
@@ -300,7 +322,10 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
             type={showAdvanced ? 'primary' : 'default'}
             onClick={() => setShowAdvanced(v => !v)}
           >
-            Lọc nâng cao {activeFilters.length > 0 && <Tag color="red" style={{ marginLeft: 4, fontSize: 10 }}>{activeFilters.length}</Tag>}
+            Lọc nâng cao {(() => {
+              const advancedCount = [tier && 1, (minRank || maxRank) && 1].filter(Boolean).length;
+              return advancedCount > 0 && <Tag color="red" style={{ marginLeft: 4, fontSize: 10 }}>{advancedCount}</Tag>;
+            })()}
           </Button>
           <Button icon={<ReloadOutlined />} onClick={() => { resetAll(); refetch() }} />
           <div style={{ marginLeft: 'auto' }}>
@@ -457,10 +482,25 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
 
             {/* Bài viết liên quan */}
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                <FileTextOutlined style={{ color: '#1677ff' }} />
-                <Text strong>Bài viết liên quan</Text>
-                <Tag color={kwArticles.length > 0 ? 'blue' : 'default'}>{kwArticles.length} bài</Tag>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                <Space size={8}>
+                  <FileTextOutlined style={{ color: '#1677ff' }} />
+                  <Text strong>Bài viết liên quan</Text>
+                  <Tag color={kwArticles.length > 0 ? 'blue' : 'default'}>{kwArticles.length} bài</Tag>
+                </Space>
+                {kwArticles.length > 0 && (
+                  <Button 
+                    type="link" 
+                    size="small" 
+                    style={{ padding: 0, fontSize: 12 }}
+                    onClick={() => {
+                      setViewKw(null)
+                      navigate(`/portal/seo/articles?keyword=${encodeURIComponent(viewKw?.keyword || '')}`)
+                    }}
+                  >
+                    Xem tất cả trong tab Bài viết
+                  </Button>
+                )}
               </div>
               {kwArticlesLoading ? (
                 <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
@@ -476,10 +516,27 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
                   renderItem={(a: any) => (
                     <List.Item style={{ padding: '10px 0', alignItems: 'flex-start' }}>
                       <div style={{ width: '100%' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                          <Text strong style={{ fontSize: 13, flex: 1 }}>
-                            {a.title || '(Chưa có tiêu đề)'}
-                          </Text>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                          {a.link ? (
+                            <a href={a.link} target="_blank" rel="noreferrer" 
+                              style={{ 
+                                fontSize: 13, 
+                                fontWeight: 700, 
+                                flex: 1, 
+                                color: '#1e293b', 
+                                transition: 'color 0.15s',
+                                textDecoration: 'none'
+                              }}
+                              onMouseEnter={e => { e.currentTarget.style.color = '#1677ff'; e.currentTarget.style.textDecoration = 'underline'; }}
+                              onMouseLeave={e => { e.currentTarget.style.color = '#1e293b'; e.currentTarget.style.textDecoration = 'none'; }}
+                            >
+                              {a.title || '(Chưa có tiêu đề)'}
+                            </a>
+                          ) : (
+                            <Text strong style={{ fontSize: 13, flex: 1 }}>
+                              {a.title || '(Chưa có tiêu đề)'}
+                            </Text>
+                          )}
                           <Tag color={
                             a.statusLabel === 'Đã đăng' ? 'green' :
                             a.statusLabel === 'Chờ duyệt' ? 'orange' :
@@ -519,15 +576,56 @@ function KeywordsTab({ reportData, isReportLoading }: { reportData: any; isRepor
 // ARTICLES TAB
 // ─────────────────────────────────────────────────────────────────────────────
 function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isReportLoading: boolean }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const keywordParam = searchParams.get('keyword') || ''
+
   const [search, setSearch]         = useState('')
+  const [tempSearch, setTempSearch] = useState('')
   const [status, setStatus]         = useState<string | undefined>()
-  const [keyword, setKeyword]       = useState('')
+  const [keyword, setKeyword]       = useState(keywordParam)
+  const [tempKeyword, setTempKeyword] = useState(keywordParam)
   const [dateRange, setDateRange]   = useState<[Dayjs, Dayjs] | null>(null)
   const [sortBy, setSortBy]         = useState<string>('created')
   const [sortDir, setSortDir]       = useState<'asc' | 'desc'>('desc')
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [page, setPage]             = useState(1)
   const [pageSize, setPageSize]     = useState(20)
+  const [viewArt, setViewArt]       = useState<any | null>(null)
+
+  // Debounce search input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(tempSearch)
+      setPage(1)
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [tempSearch])
+
+  // Debounce keyword input and sync with searchParams
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setKeyword(tempKeyword)
+      const newParams = new URLSearchParams(searchParams)
+      if (tempKeyword) {
+        newParams.set('keyword', tempKeyword)
+      } else {
+        newParams.delete('keyword')
+      }
+      setSearchParams(newParams)
+      setPage(1)
+    }, 400)
+
+    return () => clearTimeout(timer)
+  }, [tempKeyword])
+
+  // Đồng bộ state tempKeyword khi searchParams bên ngoài thay đổi (ví dụ click từ tab Từ khóa)
+  useEffect(() => {
+    const kw = searchParams.get('keyword') || ''
+    setTempKeyword(kw)
+    if (kw) {
+      setShowAdvanced(true)
+    }
+  }, [searchParams])
 
   const params = {
     search:   search   || undefined,
@@ -551,8 +649,9 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
   const statusCounts: { status: string; count: number }[] = data?.statusCounts ?? []
 
   function resetAll() {
-    setSearch(''); setStatus(undefined); setKeyword(''); setDateRange(null)
+    setTempSearch(''); setStatus(undefined); setTempKeyword(''); setDateRange(null)
     setSortBy('created'); setSortDir('desc'); setPage(1)
+    setSearchParams({})
   }
 
   const activeFilters = [
@@ -563,7 +662,9 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
 
   function removeFilter(key: string) {
     if (key === 'status')  setStatus(undefined)
-    if (key === 'keyword') setKeyword('')
+    if (key === 'keyword') {
+      setTempKeyword('')
+    }
     if (key === 'date')    setDateRange(null)
     setPage(1)
   }
@@ -584,14 +685,23 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
       title: 'Tiêu đề bài viết',
       render: (_: unknown, r: any) => (
         <div>
-          <Text strong style={{ fontSize: 13 }}>{r.title || '(Chưa có tiêu đề)'}</Text>
+          <Button
+            type="link"
+            style={{ padding: 0, fontWeight: 700, fontSize: 13, height: 'auto', textAlign: 'left', color: '#1e293b' }}
+            onClick={() => setViewArt(r)}
+            onMouseEnter={e => { e.currentTarget.style.color = '#1677ff'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#1e293b'; }}
+          >
+            {r.title || '(Chưa có tiêu đề)'}
+          </Button>
           {r.keyword && <Tag style={{ marginLeft: 6, fontSize: 10, borderRadius: 10 }}>{r.keyword}</Tag>}
           {r.link && (
-            <a href={r.link} target="_blank" rel="noreferrer"
-              style={{ fontSize: 11, color: '#0ea5e9', display: 'block', marginTop: 2 }}>
-              <GlobalOutlined style={{ marginRight: 3 }} />
-              {r.link.replace(/^https?:\/\//, '').substring(0, 55)}
-            </a>
+            <div style={{ marginTop: 2 }}>
+              <a href={r.link} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: '#0ea5e9' }}>
+                <GlobalOutlined style={{ marginRight: 3 }} />
+                {r.link.replace(/^https?:\/\//, '').substring(0, 55)}
+              </a>
+            </div>
           )}
         </div>
       ),
@@ -683,8 +793,8 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <Input.Search
             placeholder="Tìm tiêu đề bài viết..."
-            allowClear value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1) }}
+            allowClear value={tempSearch}
+            onChange={e => { setTempSearch(e.target.value) }}
             style={{ width: 230 }}
           />
           <Select allowClear placeholder="Trạng thái" value={status}
@@ -700,7 +810,10 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
             type={showAdvanced ? 'primary' : 'default'}
             onClick={() => setShowAdvanced(v => !v)}
           >
-            Lọc nâng cao {activeFilters.length > 0 && <Tag color="red" style={{ marginLeft: 4, fontSize: 10 }}>{activeFilters.length}</Tag>}
+            Lọc nâng cao {(() => {
+              const advancedCount = [keyword && 1, dateRange && 1].filter(Boolean).length;
+              return advancedCount > 0 && <Tag color="red" style={{ marginLeft: 4, fontSize: 10 }}>{advancedCount}</Tag>;
+            })()}
           </Button>
           <Button icon={<ReloadOutlined />} onClick={() => { resetAll(); refetch() }} />
           <div style={{ marginLeft: 'auto' }}>
@@ -734,8 +847,8 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
                 <Input
                   prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
                   placeholder="Nhập tên từ khóa..."
-                  allowClear value={keyword}
-                  onChange={e => { setKeyword(e.target.value); setPage(1) }}
+                  allowClear value={tempKeyword}
+                  onChange={e => setTempKeyword(e.target.value)}
                   style={{ width: '100%' }}
                 />
               </Col>
@@ -788,6 +901,87 @@ function ArticlesTab({ reportData, isReportLoading }: { reportData: any; isRepor
           }}
         />
       </Card>
+
+      {/* ── Drawer chi tiết bài viết (read-only) ───────────────────── */}
+      <Drawer
+        title={
+          <Space>
+            <FileTextOutlined style={{ color: '#fa8c16' }} />
+            <Text strong style={{ fontSize: 15 }}>Chi tiết bài viết SEO</Text>
+          </Space>
+        }
+        open={!!viewArt}
+        onClose={() => setViewArt(null)}
+        width={580}
+        footer={null}
+      >
+        {viewArt && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            {/* Nội dung chính bài viết */}
+            <div>
+              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Tiêu đề bài viết</Text>
+              <Text strong style={{ fontSize: 16, display: 'block', color: '#0f172a', lineHeight: 1.4 }}>
+                {viewArt.title || '(Chưa có tiêu đề)'}
+              </Text>
+            </div>
+
+            <Card size="small" style={{ borderRadius: 8, background: '#f8fafc' }}>
+              <Descriptions column={2} size="small" styles={{ label: { fontSize: 12, color: '#64748b' }, content: { fontSize: 13 } }}>
+                <Descriptions.Item label="Từ khóa liên quan">
+                  {viewArt.keyword ? <Tag color="blue">{viewArt.keyword}</Tag> : <Text type="secondary">—</Text>}
+                </Descriptions.Item>
+                <Descriptions.Item label="Trạng thái">
+                  <Tag color={ARTICLE_STATUS_COLOR[viewArt.statusLabel] ?? 'default'}>{viewArt.statusLabel}</Tag>
+                </Descriptions.Item>
+                <Descriptions.Item label="Ngày tạo">
+                  {viewArt.createdAt ? dayjs(viewArt.createdAt).format('DD/MM/YYYY') : '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label="Hoàn thành">
+                  {viewArt.finishedAt ? (
+                    <span style={{ color: '#10b981', fontWeight: 600 }}>{dayjs(viewArt.finishedAt).format('DD/MM/YYYY')}</span>
+                  ) : (
+                    <Text type="secondary">Chưa xong</Text>
+                  )}
+                </Descriptions.Item>
+              </Descriptions>
+            </Card>
+
+            {/* Thông tin thẻ SEO */}
+            <div>
+              <div style={{ marginBottom: 12 }}>
+                <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4, color: '#475569' }}>Tiêu đề SEO (Meta Title)</Text>
+                <Card size="small" style={{ borderRadius: 6, background: '#fafafa', border: '1px solid #e2e8f0' }}>
+                  <Text style={{ fontSize: 13, color: '#334155' }}>{viewArt.metaTitle || <Text type="secondary" italic style={{ fontSize: 12 }}>Chưa thiết lập Meta Title</Text>}</Text>
+                </Card>
+              </div>
+
+              <div>
+                <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4, color: '#475569' }}>Mô tả chuẩn SEO (Meta Description)</Text>
+                <Card size="small" style={{ borderRadius: 6, background: '#fafafa', border: '1px solid #e2e8f0' }}>
+                  <Text style={{ fontSize: 13, color: '#334155', lineHeight: 1.5 }}>{viewArt.metaDesc || <Text type="secondary" italic style={{ fontSize: 12 }}>Chưa thiết lập Meta Description</Text>}</Text>
+                </Card>
+              </div>
+            </div>
+
+            {/* Link xem thực tế */}
+            {viewArt.link && (
+              <div style={{ marginTop: 10 }}>
+                <Button 
+                  type="primary" 
+                  icon={<GlobalOutlined />} 
+                  href={viewArt.link} 
+                  target="_blank" 
+                  rel="noreferrer"
+                  block
+                  style={{ height: 40, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600 }}
+                >
+                  Đi tới trang bài viết thực tế
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Drawer>
     </div>
   )
 }
