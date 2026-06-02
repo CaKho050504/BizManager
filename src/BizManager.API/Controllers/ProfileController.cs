@@ -37,8 +37,20 @@ public class ProfileController(LegacyDbContext legacy) : ControllerBase
         var bytes = guid.ToByteArray();
         if (bytes[15] == 0x7f)
         {
-            // Portal customer auth is no longer supported (TCustomer.Id removed).
-            return Unauthorized();
+            var customerId = BitConverter.ToInt64(bytes, 0);
+            var customer = await legacy.TCustomers.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.CustomerID == customerId);
+            if (customer is null) return Unauthorized();
+            return Ok(new
+            {
+                Id = guid,
+                FullName = customer.ContactName ?? customer.CustomerName,
+                Email = customer.Email,
+                Phone = customer.Phone,
+                AvatarUrl = (string?)null,
+                role = "Customer",
+                isLegacy = false,
+            });
         }
 
         var legacyId = BitConverter.ToInt32(bytes, 0);
@@ -69,10 +81,7 @@ public class ProfileController(LegacyDbContext legacy) : ControllerBase
 
         var bytes = guid.ToByteArray();
         if (bytes[15] == 0x7f)
-        {
-            // Portal customer auth is no longer supported (TCustomer.Id removed).
-            return Unauthorized();
-        }
+            return BadRequest(new { message = "Tài khoản khách hàng không hỗ trợ cập nhật profile tại đây." });
 
         var legacyId = BitConverter.ToInt32(bytes, 0);
         var user = await legacy.TUsers.FirstOrDefaultAsync(u => u.ID == legacyId);
