@@ -201,17 +201,17 @@ export default function AppLayout() {
     queryClient.invalidateQueries({ queryKey: notifQueryKey })
 
   const markReadMutation = useMutation({
-    mutationFn: (id: string) => isPortal ? Promise.resolve() : api.put(`/notifications/${id}/read`),
+    mutationFn: (id: string) => isPortal ? Promise.resolve() as any : api.put(`/notifications/${id}/read`),
     onSuccess: refreshNotifications,
   })
 
   const markAllReadMutation = useMutation({
-    mutationFn: () => isPortal ? Promise.resolve() : api.put('/notifications/read-all'),
+    mutationFn: () => isPortal ? Promise.resolve() as any : api.put('/notifications/read-all'),
     onSuccess: refreshNotifications,
   })
 
   const deleteNotificationMutation = useMutation({
-    mutationFn: (id: string) => isPortal ? Promise.resolve() : api.delete(`/notifications/${id}`),
+    mutationFn: (id: string) => isPortal ? Promise.resolve() as any : api.delete(`/notifications/${id}`),
     onSuccess: refreshNotifications,
   })
 
