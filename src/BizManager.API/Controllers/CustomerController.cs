@@ -73,7 +73,7 @@ public class CustomerController(LegacyDbContext legacy) : ControllerBase
                 c.TaxCode, c.Nguoi_Dai_Dien,
                 c.ContactName, c.ContactEmail, c.ContactPhone,
                 c.CustomerSource, c.Note, c.RegDate,
-                c.Status, c.Login_UserName, c.Nganh_Nghe, c.KH_Cong_Ty,
+                c.Status, c.Login_UserName,
             })
             .ToListAsync();
 
@@ -93,8 +93,6 @@ public class CustomerController(LegacyDbContext legacy) : ControllerBase
             contactPhone   = c.ContactPhone,
             source         = c.CustomerSource,
             note           = c.Note,
-            industry       = c.Nganh_Nghe,
-            isCompany      = c.KH_Cong_Ty,
             regDate        = c.RegDate,
             loginUsername  = c.Login_UserName,
             status         = MapStatus(c.Status),

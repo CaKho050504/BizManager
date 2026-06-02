@@ -81,24 +81,23 @@ public class TCustomer
     [Column("Nganh_Nghe")]
     public string? Nganh_Nghe { get; set; }
 
-    // Các cột NOT NULL trong AppClean.dbo.TCustomer — phải map để INSERT không lỗi
+    [Column("KH_Cong_Ty")]
+    public bool? KH_Cong_Ty { get; set; }
+
     [Column("RegionID")]
-    public int RegionID { get; set; }
+    public int? RegionID { get; set; }
 
     [Column("Staff_ID")]
-    public int Staff_ID { get; set; }
+    public int? Staff_ID { get; set; }
 
     [Column("Tiem_Nang_ID")]
-    public int Tiem_Nang_ID { get; set; }
-
-    [Column("KH_Cong_Ty")]
-    public bool KH_Cong_Ty { get; set; }
+    public int? Tiem_Nang_ID { get; set; }
 
     [Column("Total_Contract")]
-    public decimal Total_Contract { get; set; }
+    public decimal? Total_Contract { get; set; }
 
     [Column("Total_Payment")]
-    public decimal Total_Payment { get; set; }
+    public decimal? Total_Payment { get; set; }
 }
 
 // ── TContract ─────────────────────────────────────────────────────────────────

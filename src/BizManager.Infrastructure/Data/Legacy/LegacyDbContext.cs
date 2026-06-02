@@ -32,11 +32,18 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
             e.Property(x => x.ID).ValueGeneratedOnAdd(); // USERS.ID is IDENTITY
         });
 
-        // TCustomer
+        // TCustomer — some columns only exist in AppClean, not in 01_XMS
         modelBuilder.Entity<TCustomer>(e =>
         {
             e.ToTable("TCustomer");
             e.HasKey(x => x.CustomerID);
+            e.Property(x => x.Nganh_Nghe).IsRequired(false);
+            e.Property(x => x.KH_Cong_Ty).IsRequired(false);
+            e.Property(x => x.RegionID).IsRequired(false);
+            e.Property(x => x.Staff_ID).IsRequired(false);
+            e.Property(x => x.Tiem_Nang_ID).IsRequired(false);
+            e.Property(x => x.Total_Contract).HasPrecision(18,2).IsRequired(false);
+            e.Property(x => x.Total_Payment).HasPrecision(18,2).IsRequired(false);
             e.Property(x => x.CustomerID).ValueGeneratedOnAdd();
         });
 

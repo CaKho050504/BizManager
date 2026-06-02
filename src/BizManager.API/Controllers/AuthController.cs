@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using BizManager.API.Authentication;
 using BizManager.Application.Common.Interfaces;
 using BizManager.Domain.Entities;
@@ -69,12 +67,11 @@ public class AuthController(
             });
         }
 
-        var hash = ComputeHash(req.Password);
         var legacyUser = await legacyDb.TUsers
             .AsNoTracking()
             .FirstOrDefaultAsync(u =>
                 u.USER_NAME == username &&
-                u.USER_HASH == hash &&
+                u.USER_HASH == req.Password &&
                 (u.DELETED == null || u.DELETED == false));
 
         if (legacyUser != null)
@@ -187,11 +184,6 @@ public class AuthController(
         return NoContent();
     }
 
-    private static string ComputeHash(string input)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
-        return Convert.ToHexString(bytes).ToLowerInvariant();
-    }
 
     private static Guid CreateStableUserId(int legacyUserId)
     {
