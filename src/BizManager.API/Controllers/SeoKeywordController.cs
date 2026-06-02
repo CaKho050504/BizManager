@@ -77,19 +77,12 @@ public class SeoKeywordController(LegacyDbContext legacy) : ControllerBase
             .Select(p => new { p.ProjectID, p.Name, p.Domain, p.CustomerID })
             .ToListAsync();
 
-        var custIds = projects.Where(p => p.CustomerID.HasValue).Select(p => (long)p.CustomerID!.Value).Distinct().ToList();
-        var customers = await legacy.TCustomers.AsNoTracking()
-            .Where(c => custIds.Contains(c.CustomerID))
-            .Select(c => new { c.CustomerID, c.CustomerName, c.CustomerCode })
-            .ToListAsync();
-
+        // TProject.CustomerID (int) no longer maps to TCustomer.Id (Guid) — customer info unavailable.
         var projMap = projects.ToDictionary(p => p.ProjectID);
-        var custMap = customers.ToDictionary(c => c.CustomerID);
 
         var items = rawItems.Select(k =>
         {
             projMap.TryGetValue(k.SEO_ID ?? -1, out var proj);
-            custMap.TryGetValue(proj?.CustomerID.HasValue == true ? (long)proj.CustomerID!.Value : -1, out var cust);
             return new
             {
                 id           = k.ID_Keyword,
@@ -104,8 +97,8 @@ public class SeoKeywordController(LegacyDbContext legacy) : ControllerBase
                 projectName  = proj?.Name,
                 domain       = proj?.Domain,
                 customerId   = proj?.CustomerID,
-                customerName = cust?.CustomerName,
-                customerCode = cust?.CustomerCode,
+                customerName = (string?)null,
+                customerCode = (string?)null,
                 createdAt    = k.Create_Date,
                 lastIndexAt  = k.Last_Index_Date,
             };
@@ -158,14 +151,8 @@ public class SeoKeywordController(LegacyDbContext legacy) : ControllerBase
 
             if (proj != null)
             {
-                var cust = proj.CustomerID.HasValue
-                    ? await legacy.TCustomers.AsNoTracking()
-                        .Where(c => c.CustomerID == (long)proj.CustomerID!.Value)
-                        .Select(c => new { c.CustomerID, c.CustomerName })
-                        .FirstOrDefaultAsync()
-                    : null;
-
-                projInfo = new { proj.ProjectID, proj.Name, proj.Domain, proj.CustomerID, customerName = cust?.CustomerName };
+                // TProject.CustomerID (int) no longer maps to TCustomer.Id (Guid) — skip customer lookup.
+                projInfo = new { proj.ProjectID, proj.Name, proj.Domain, proj.CustomerID, customerName = (string?)null };
             }
         }
 

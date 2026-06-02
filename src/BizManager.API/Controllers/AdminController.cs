@@ -61,7 +61,7 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
             .Select(g => new { IsAdmin = g.Key, Count = g.Count() })
             .ToListAsync();
         var portalCount = await legacy.TCustomers.AsNoTracking()
-            .CountAsync(c => c.Login_UserName != null && c.Login_UserName != "");
+            .CountAsync();
 
         var adminCount = users.FirstOrDefault(x => x.IsAdmin)?.Count ?? 0;
         var staffCount = users.FirstOrDefault(x => !x.IsAdmin)?.Count ?? 0;
@@ -70,7 +70,7 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         {
             new { Id = AdminRoleId,  Name = "Admin",  Description = "AppClean USERS.IS_ADMIN = 1", userCount = adminCount,  permissions = PermissionCatalog.AllActionCodes.OrderBy(x => x).ToList() },
             new { Id = StaffRoleId,  Name = "Staff",  Description = "AppClean USERS.IS_ADMIN = 0", userCount = staffCount,  permissions = PermissionCatalog.AllActionCodes.Where(x => !x.StartsWith("admin.", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x).ToList() },
-            new { Id = PortalRoleId, Name = "Portal", Description = "AppClean TCustomer Login_UserName", userCount = portalCount, permissions = new List<string>() }
+            new { Id = PortalRoleId, Name = "Portal", Description = "AppClean TCustomer", userCount = portalCount, permissions = new List<string>() }
         });
     }
 
@@ -150,9 +150,9 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.FullName))
             return BadRequest(new { message = "Họ tên không được để trống." });
 
-        // Portal user — link to TCustomer
+        // Portal user creation is no longer supported (Login_UserName/Login_Password fields removed)
         if (dto.CustomerId.HasValue && dto.CustomerId.Value > 0)
-            return await CreatePortalUser(dto);
+            return BadRequest(new { message = "Tạo tài khoản portal không còn được hỗ trợ." });
 
         // Internal staff — insert into USERS table
         var username = dto.Username.Trim();
@@ -190,8 +190,8 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
     [RequirePermission("admin.user.edit")]
     public async Task<IActionResult> UpdateUser(Guid id, [FromBody] UserUpsertDto dto)
     {
-        if (TryGetPortalCustomerId(id, out var portalCustomerId))
-            return await UpdatePortalUser(portalCustomerId, dto);
+        if (TryGetPortalCustomerId(id, out _))
+            return BadRequest(new { message = "Cập nhật tài khoản portal không còn được hỗ trợ." });
 
         var legacyId = LegacyIdFromStableUserId(id);
         var user = await legacy.TUsers.FirstOrDefaultAsync(u => u.ID == legacyId);
@@ -233,13 +233,10 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
     {
         var active = IsActive(dto.Status);
 
-        if (TryGetPortalCustomerId(id, out var portalCustomerId))
+        if (TryGetPortalCustomerId(id, out _))
         {
-            var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == portalCustomerId);
-            if (customer is null) return NotFound();
-            if (!active) { customer.Login_UserName = null; customer.Login_Password = null; }
-            await legacy.SaveChangesAsync();
-            return Ok(new { id, status = dto.Status });
+            // Login_UserName/Login_Password fields removed; portal status patch not supported
+            return BadRequest(new { message = "Cập nhật trạng thái portal không còn được hỗ trợ." });
         }
 
         var legacyId = LegacyIdFromStableUserId(id);
@@ -260,14 +257,10 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         if (CurrentUserId() == id)
             return BadRequest(new { message = "Không thể xóa tài khoản đang đăng nhập." });
 
-        if (TryGetPortalCustomerId(id, out var portalCustomerId))
+        if (TryGetPortalCustomerId(id, out _))
         {
-            var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == portalCustomerId);
-            if (customer is null) return NotFound();
-            customer.Login_UserName = null;
-            customer.Login_Password = null;
-            await legacy.SaveChangesAsync();
-            return Ok(new { message = "Đã xóa tài khoản portal." });
+            // Login_UserName/Login_Password fields removed; portal delete not supported
+            return BadRequest(new { message = "Xóa tài khoản portal không còn được hỗ trợ." });
         }
 
         var legacyId = LegacyIdFromStableUserId(id);
@@ -290,24 +283,16 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
 
     private async Task<IActionResult> GetPortalUsers(string? search, string? status, int page, int pageSize)
     {
-        var query = legacy.TCustomers.AsNoTracking()
-            .Where(c => c.Login_UserName != null && c.Login_UserName != "");
+        var query = legacy.TCustomers.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
             query = query.Where(c =>
                 c.CustomerName.Contains(s) ||
-                (c.CustomerCode   != null && c.CustomerCode.Contains(s))   ||
-                (c.Email          != null && c.Email.Contains(s))          ||
-                (c.Phone          != null && c.Phone.Contains(s))          ||
-                (c.Login_UserName != null && c.Login_UserName.Contains(s)));
-        }
-
-        if (!string.IsNullOrWhiteSpace(status) && !IsActive(status))
-        {
-            query = legacy.TCustomers.AsNoTracking()
-                .Where(c => c.Login_UserName == null || c.Login_UserName == "");
+                (c.CustomerCode != null && c.CustomerCode.Contains(s))  ||
+                (c.Email        != null && c.Email.Contains(s)) ||
+                (c.Phone        != null && c.Phone.Contains(s)));
         }
 
         var total = await query.CountAsync();
@@ -317,76 +302,7 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         return Ok(new { total, page, pageSize, items = rows.Select(ToPortalUserResponse) });
     }
 
-    private async Task<IActionResult> CreatePortalUser(UserUpsertDto dto)
-    {
-        var customer = await legacy.TCustomers
-            .FirstOrDefaultAsync(c => c.CustomerID == dto.CustomerId!.Value);
-        if (customer is null)
-            return BadRequest(new { message = "Khách hàng không tồn tại trong AppClean.TCustomer." });
-
-        if (string.IsNullOrWhiteSpace(dto.Username))
-            return BadRequest(new { message = "Tên đăng nhập không được để trống." });
-        if (string.IsNullOrWhiteSpace(dto.Password))
-            return BadRequest(new { message = "Mật khẩu không được để trống." });
-
-        var username = dto.Username.Trim();
-        var duplicate = await legacy.TCustomers.AnyAsync(c =>
-            c.CustomerID != customer.CustomerID &&
-            c.Login_UserName == username &&
-            c.Login_UserName != null && c.Login_UserName != "");
-        if (duplicate)
-            return BadRequest(new { message = $"Username '{username}' đã được dùng cho khách hàng khác." });
-
-        customer.Login_UserName = username;
-        customer.Login_Password = dto.Password;
-
-        try { await legacy.SaveChangesAsync(); }
-        catch (Exception ex)
-        {
-            return StatusCode(500, new { message = $"Không thể cập nhật TCustomer: {ex.InnerException?.Message ?? ex.Message}" });
-        }
-
-        var id = CreatePortalUserId(customer.CustomerID);
-        return Ok(new { id, username = customer.Login_UserName, message = "Tạo tài khoản portal thành công." });
-    }
-
-    private async Task<IActionResult> UpdatePortalUser(long customerId, UserUpsertDto dto)
-    {
-        var customer = await legacy.TCustomers
-            .FirstOrDefaultAsync(c => c.CustomerID == customerId);
-        if (customer is null) return NotFound();
-
-        // Chuyển sang khách hàng khác
-        if (dto.CustomerId.HasValue && dto.CustomerId.Value != customerId)
-        {
-            var target = await legacy.TCustomers
-                .FirstOrDefaultAsync(c => c.CustomerID == dto.CustomerId.Value);
-            if (target is null)
-                return BadRequest(new { message = "Khách hàng đích không tồn tại." });
-
-            target.Login_UserName = customer.Login_UserName;
-            target.Login_Password = string.IsNullOrWhiteSpace(dto.Password)
-                ? customer.Login_Password : dto.Password;
-            customer.Login_UserName = null;
-            customer.Login_Password = null;
-        }
-        else if (!string.IsNullOrWhiteSpace(dto.Password))
-        {
-            if (!string.IsNullOrWhiteSpace(dto.OldPassword) &&
-                customer.Login_Password != dto.OldPassword)
-                return BadRequest(new { message = "Mật khẩu cũ không đúng." });
-
-            customer.Login_Password = dto.Password;
-        }
-
-        try { await legacy.SaveChangesAsync(); }
-        catch (Exception ex)
-        {
-            return StatusCode(500, new { message = $"Không thể cập nhật TCustomer: {ex.InnerException?.Message ?? ex.Message}" });
-        }
-
-        return Ok(new { message = "Cập nhật tài khoản portal thành công." });
-    }
+    // CreatePortalUser and UpdatePortalUser removed: Login_UserName/Login_Password fields no longer exist on TCustomer.
 
     // ── Fix encoding ────────────────────────────────────────────────────────────
     [HttpPost("fix-customer-encoding")]
@@ -402,7 +318,6 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
             Try(c.CustomerName,   FixLatin1Utf8(c.CustomerName),   v => c.CustomerName   = v);
             Try(c.Nguoi_Dai_Dien, FixLatin1Utf8(c.Nguoi_Dai_Dien), v => c.Nguoi_Dai_Dien = v);
             Try(c.Address1,       FixLatin1Utf8(c.Address1),       v => c.Address1       = v);
-            Try(c.ContactName,    FixLatin1Utf8(c.ContactName),    v => c.ContactName    = v);
             Try(c.Note,           FixLatin1Utf8(c.Note),           v => c.Note           = v);
             Try(c.CustomerSource, FixLatin1Utf8(c.CustomerSource), v => c.CustomerSource = v);
             if (changed) fixedCustomers++;
@@ -451,11 +366,11 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
 
     private static object ToPortalUserResponse(TCustomer c) => new
     {
-        Id           = CreatePortalUserId(c.CustomerID),
-        Username     = c.Login_UserName ?? string.Empty,
+        Id           = c.CustomerID,
+        Username     = c.CustomerCode,
         Email        = c.Email ?? string.Empty,
-        FullName     = c.ContactName ?? c.CustomerName,
-        Phone        = c.ContactPhone ?? c.Phone,
+        FullName     = c.CustomerName,
+        Phone        = c.Phone,
         Department   = (string?)null,
         Position     = "Customer Portal",
         AvatarUrl    = (string?)null,
@@ -466,7 +381,7 @@ public class AdminController(LegacyDbContext legacy) : ControllerBase
         customerId   = c.CustomerID,
         customerName = c.CustomerName,
         CreatedAt    = c.RegDate,
-        ModifiedAt   = (DateTime?)null,
+        ModifiedAt   = c.Modify_Date,
     };
 
     private static string FixLatin1Utf8(string? s)

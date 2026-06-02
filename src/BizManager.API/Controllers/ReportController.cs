@@ -49,25 +49,25 @@ public class ReportController(LegacyDbContext legacy, IEmailService emailService
 
         var rows = await legacy.TCustomers.AsNoTracking()
             .Where(c => c.RegDate >= start && c.RegDate < end)
-            .Select(c => new { c.Status, c.CustomerSource, c.RegDate })
+            .Select(c => new { c.Status, Source = c.CustomerSource, CreatedAt = c.RegDate })
             .ToListAsync();
 
         var monthlyNew = Enumerable.Range(1, 12)
             .Select(month => new
             {
                 month = $"T{month}",
-                count = rows.Count(c => c.RegDate?.Month == month),
+                count = rows.Count(c => c.CreatedAt != null && c.CreatedAt.Value.Month == month),
             })
             .ToList();
 
         var byStatus = rows
-            .GroupBy(c => MapCustomerStatus(c.Status))
+            .GroupBy(c => MapCustomerStatus(c.Status ?? 2))
             .Select(g => new { status = g.Key, count = g.Count() })
             .OrderByDescending(x => x.count)
             .ToList();
 
         var bySource = rows
-            .GroupBy(c => string.IsNullOrWhiteSpace(c.CustomerSource) ? "Khac" : c.CustomerSource.Trim())
+            .GroupBy(c => string.IsNullOrWhiteSpace(c.Source) ? "Khac" : c.Source.Trim())
             .Select(g => new { source = g.Key, count = g.Count() })
             .OrderByDescending(x => x.count)
             .Take(10)
@@ -103,10 +103,9 @@ public class ReportController(LegacyDbContext legacy, IEmailService emailService
             .ToListAsync();
 
         var customerIds = contracts.Select(c => c.CustomerID).Distinct().ToList();
-        var customers = await legacy.TCustomers.AsNoTracking()
-            .Where(c => customerIds.Contains(c.CustomerID))
-            .Select(c => new { c.CustomerID, c.CustomerName })
-            .ToDictionaryAsync(c => c.CustomerID, c => c.CustomerName);
+        // TContract.CustomerID is long; TCustomer.Id is Guid — no direct join possible.
+        // Return empty customer name map; topCustomers will show IDs only.
+        var customers = new Dictionary<long, string?>();
 
         var monthly = Enumerable.Range(1, 12)
             .Select(month => new
@@ -230,30 +229,26 @@ public class ReportController(LegacyDbContext legacy, IEmailService emailService
         var start = from ?? DateTime.UtcNow.AddDays(-30);
         var end = to ?? DateTime.UtcNow;
 
-        var projectsQuery =
-            from project in legacy.TProjects.AsNoTracking()
-            join customer in legacy.TCustomers.AsNoTracking()
-                on (long?)project.CustomerID equals customer.CustomerID into customers
-            from customer in customers.DefaultIfEmpty()
-            where project.Domain != null && project.Domain != ""
-            select new { project, customer };
+        // TProject.CustomerID (int) no longer maps to TCustomer.Id (Guid) — load projects only.
+        var projectsBaseQuery = legacy.TProjects.AsNoTracking()
+            .Where(p => p.Domain != null && p.Domain != "");
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
-            projectsQuery = projectsQuery.Where(x =>
-                x.project.Name.Contains(s) ||
-                (x.project.Domain != null && x.project.Domain.Contains(s)) ||
-                (x.customer != null && x.customer.CustomerName.Contains(s)));
+            projectsBaseQuery = projectsBaseQuery.Where(p =>
+                p.Name.Contains(s) ||
+                (p.Domain != null && p.Domain.Contains(s)));
         }
 
         if (!string.IsNullOrWhiteSpace(domain))
         {
             var d = domain.Trim();
-            projectsQuery = projectsQuery.Where(x => x.project.Domain != null && x.project.Domain.Contains(d));
+            projectsBaseQuery = projectsBaseQuery.Where(p => p.Domain != null && p.Domain.Contains(d));
         }
 
-        var projects = await projectsQuery.ToListAsync();
+        var rawProjects = await projectsBaseQuery.ToListAsync();
+        var projects = rawProjects.Select(p => new { project = p, customer = (TCustomer?)null }).ToList();
         var domains = projects.Select(x => NormalizeDomain(x.project.Domain)).Where(x => x.Length > 0).Distinct().ToList();
         var logs = await legacy.TLogWebs.AsNoTracking()
             .Where(l => l.Log_Date >= start && l.Log_Date <= end && l.Domain != null)
@@ -274,7 +269,7 @@ public class ReportController(LegacyDbContext legacy, IEmailService emailService
                 projectName = x.project.Name,
                 domain = x.project.Domain ?? "",
                 projectStatus = x.project.Status,
-                customerId = x.customer?.CustomerID ?? 0,
+                customerId = x.customer?.CustomerID ?? 0L,
                 customerName = x.customer?.CustomerName ?? "",
                 customerCode = x.customer?.CustomerCode ?? "",
                 phone = x.customer?.Phone ?? "",
@@ -282,7 +277,7 @@ public class ReportController(LegacyDbContext legacy, IEmailService emailService
                 customerStatus = x.customer?.Status ?? 0,
                 totalVisits = domainLogs.Count,
                 uniqueIp = domainLogs.Select(l => l.IP).Where(ip => !string.IsNullOrWhiteSpace(ip)).Distinct().Count(),
-                lastVisit = domainLogs.Max(l => l.Log_Date),
+                lastVisit = domainLogs.Count == 0 ? null : domainLogs.Max(l => l.Log_Date),
             };
         })
         .OrderByDescending(x => x.totalVisits)

@@ -35,11 +35,9 @@ public sealed class ActiveUserMiddleware(RequestDelegate next)
 
         if (bytes[15] == 0x7f)
         {
-            var customerId = BitConverter.ToInt64(bytes, 0);
-            return await legacy.TCustomers.AsNoTracking()
-                .AnyAsync(c =>
-                    c.CustomerID == customerId &&
-                    c.Login_UserName == username);
+            // Portal customer auth via Login_UserName was removed (field no longer exists).
+            // Portal customers can no longer authenticate via this path.
+            return false;
         }
 
         var legacyUserId = BitConverter.ToInt32(bytes, 0);

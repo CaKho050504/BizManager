@@ -23,68 +23,25 @@ public class TUser
 [Table("TCustomer")]
 public class TCustomer
 {
-    [Key]
-    [Column("CustomerID")]
-    public long CustomerID { get; set; }
-
-    [Column("CustomerCode")]
-    public string? CustomerCode { get; set; }
-
-    [Column("CustomerName")]
-    public string CustomerName { get; set; } = string.Empty;
-
-    [Column("Phone")]
-    public string? Phone { get; set; }
-
-    [Column("Tel")]
-    public string? Tel { get; set; }
-
-    [Column("Email")]
-    public string? Email { get; set; }
-
-    [Column("Address1")]
-    public string? Address1 { get; set; }
-
-    [Column("TaxCode")]
-    public string? TaxCode { get; set; }
-
-    [Column("Nguoi_Dai_Dien")]
-    public string? Nguoi_Dai_Dien { get; set; }
-
-    [Column("ContactName")]
-    public string? ContactName { get; set; }
-
-    [Column("ContactEmail")]
-    public string? ContactEmail { get; set; }
-
-    [Column("ContactPhone")]
-    public string? ContactPhone { get; set; }
-
-    [Column("Status")]
-    public int Status { get; set; }
-
-    [Column("Note")]
-    public string? Note { get; set; }
-
-    [Column("CustomerSource")]
-    public string? CustomerSource { get; set; }
-
-    [Column("RegDate")]
-    public DateTime? RegDate { get; set; }
-
-    [Column("Login_UserName")]
-    public string? Login_UserName { get; set; }
-
-    [Column("Login_Password")]
-    public string? Login_Password { get; set; }
-
-    [NotMapped] public string? Nganh_Nghe { get; set; }
-    [NotMapped] public bool? KH_Cong_Ty { get; set; }
-    [NotMapped] public int? RegionID { get; set; }
-    [NotMapped] public int? Staff_ID { get; set; }
-    [NotMapped] public int? Tiem_Nang_ID { get; set; }
-    [NotMapped] public decimal? Total_Contract { get; set; }
-    [NotMapped] public decimal? Total_Payment { get; set; }
+    [Key][Column("CustomerID")] public long CustomerID { get; set; }
+    [Column("CustomerCode")] public string? CustomerCode { get; set; }
+    [Column("CustomerName")] public string CustomerName { get; set; } = string.Empty;
+    [Column("Phone")] public string? Phone { get; set; }
+    [Column("Tel")] public string? Tel { get; set; }
+    [Column("Email")] public string? Email { get; set; }
+    [Column("Address1")] public string? Address1 { get; set; }
+    [Column("TaxCode")] public string? TaxCode { get; set; }
+    [Column("Nguoi_Dai_Dien")] public string? Nguoi_Dai_Dien { get; set; }
+    [Column("ContactName")] public string? ContactName { get; set; }
+    [Column("ContactEmail")] public string? ContactEmail { get; set; }
+    [Column("ContactPhone")] public string? ContactPhone { get; set; }
+    [Column("Status")] public int? Status { get; set; }
+    [Column("CustomerSource")] public string? CustomerSource { get; set; }
+    [Column("Note")] public string? Note { get; set; }
+    [Column("RegDate")] public DateTime? RegDate { get; set; }
+    [Column("Modify_Date")] public DateTime? Modify_Date { get; set; }
+    [Column("Login_UserName")] public string? Login_UserName { get; set; }
+    [Column("Login_Password")] public string? Login_Password { get; set; }
 }
 
 // ── TContract ─────────────────────────────────────────────────────────────────
@@ -166,11 +123,8 @@ public class TProject
     [Column("EndDate")]
     public DateTime? EndDate { get; set; }
 
-    [Column("SortOrder")]
-    public int SortOrder { get; set; }
-
     [Column("ProjectTypeID")]
-    public int ProjectTypeID { get; set; }
+    public int? ProjectTypeID { get; set; }
 
     [Column("Domain")]
     public string? Domain { get; set; }
@@ -180,6 +134,9 @@ public class TProject
 
     [Column("EmployeeID")]
     public int? EmployeeID { get; set; }
+
+    [Column("SortOrder")]
+    public int SortOrder { get; set; }
 
     [Column("Note")]
     public string? Note { get; set; }
@@ -279,34 +236,19 @@ public class TSeoBaiViet
     [Key][Column("ID_BaiViet")] public long ID_BaiViet { get; set; }
     [Column("ID_Keyword")] public int? ID_Keyword { get; set; }
     [Column("Title")] public string? Title { get; set; }
-    [Column("MucLuc")] public string MucLuc { get; set; } = string.Empty;   // NOT NULL
     [Column("Content")] public string? Content { get; set; }
     [Column("Status")] public int? Status { get; set; }
     [Column("StaffID")] public int? StaffID { get; set; }
-    [Column("Reg_ID")] public int Reg_ID { get; set; }                       // NOT NULL
-    [Column("Modify_ID")] public int Modify_ID { get; set; }                 // NOT NULL
     [Column("Create_Date")] public DateTime? Create_Date { get; set; }
-    [Column("Modify_Date")] public DateTime Modify_Date { get; set; }        // NOT NULL
     [Column("Finish_Date")] public DateTime? Finish_Date { get; set; }
     [Column("Link_Detail")] public string? Link_Detail { get; set; }
     [Column("MetaTitle")] public string? MetaTitle { get; set; }
     [Column("MetaDescription")] public string? MetaDescription { get; set; }
     [Column("Str1")] public string? Str1 { get; set; }
-}
-
-// ── TLog_Web ──────────────────────────────────────────────────────────────────
-
-[Table("TLog_Web")]
-public class TLogWeb
-{
-    [Key][Column("ID")] public long ID { get; set; }
-    [Column("Link_Source")] public string? Link_Source { get; set; }
-    [Column("Link_Click")] public string? Link_Click { get; set; }
-    [Column("IP")] public string? IP { get; set; }
-    [Column("UserAgent")] public string? UserAgent { get; set; }
-    [Column("Log_Date")] public DateTime? Log_Date { get; set; }
-    [Column("Log_Type")] public string? Log_Type { get; set; }
-    [Column("Domain")] public string? Domain { get; set; }
+    [Column("MucLuc")] public string? MucLuc { get; set; }
+    [Column("Modify_Date")] public DateTime? Modify_Date { get; set; }
+    [Column("Reg_ID")] public int? Reg_ID { get; set; }
+    [Column("Modify_ID")] public int? Modify_ID { get; set; }
 }
 
 // ── TSEO_Category_BaiViet ────────────────────────────────────────────────────
@@ -321,17 +263,6 @@ public class TSeoCategoryBaiViet
     [Column("Status")] public int? Status { get; set; }
     [Column("Slug")] public string? Slug { get; set; }
     [Column("Type")] public string? Type { get; set; }
-}
-
-// ── TBIZ_NotificationRead ─────────────────────────────────────────────────────
-
-[Table("TBIZ_NotificationRead")]
-public class TBizNotificationRead
-{
-    [Key][Column("ID")] public int ID { get; set; }
-    [Column("UserID")] public int UserID { get; set; }
-    [Column("NotifKey")] public string NotifKey { get; set; } = string.Empty;
-    [Column("ReadAt")] public DateTime ReadAt { get; set; }
 }
 
 // ── TSEO_Keyword ─────────────────────────────────────────────────────────────
@@ -350,4 +281,32 @@ public class TSeoKeyword
     [Column("Link")] public string? Link { get; set; }
     [Column("Create_Date")] public DateTime? Create_Date { get; set; }
     [Column("Last_Index_Date")] public DateTime? Last_Index_Date { get; set; }
+}
+
+// ── TLog_Web ──────────────────────────────────────────────────────────────────
+
+[Table("TLog_Web")]
+public class TLogWeb
+{
+    [Key][Column("ID")] public long ID { get; set; }
+    [Column("Log_Date")] public DateTime? Log_Date { get; set; }
+    [Column("Domain")] public string? Domain { get; set; }
+    [Column("IP")] public string? IP { get; set; }
+    [Column("URL")] public string? URL { get; set; }
+    [Column("Referer")] public string? Referer { get; set; }
+    [Column("UserAgent")] public string? UserAgent { get; set; }
+    [Column("CustomerID")] public int? CustomerID { get; set; }
+    [Column("Link_Click")] public string? Link_Click { get; set; }
+    [Column("Link_Source")] public string? Link_Source { get; set; }
+}
+
+// ── TBIZ_NotificationRead ─────────────────────────────────────────────────────
+
+[Table("TBIZ_NotificationRead")]
+public class TBizNotificationRead
+{
+    [Key][Column("ID")] public int ID { get; set; }
+    [Column("UserID")] public int UserID { get; set; }
+    [Column("NotifKey")] public string NotifKey { get; set; } = string.Empty;
+    [Column("ReadAt")] public DateTime? ReadAt { get; set; }
 }

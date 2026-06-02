@@ -28,11 +28,8 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
         var userId = CurrentUserId();
         var now    = DateTime.Now;
 
-        // Lấy tất cả key đã đọc của user này
-        var readKeys = await legacy.TBizNotificationReads
-            .Where(r => r.UserID == userId)
-            .Select(r => r.NotifKey)
-            .ToHashSetAsync();
+        // TBIZ_NotificationRead không tồn tại trong 01_XMS — bỏ qua
+        var readKeys = new HashSet<string>();
 
         var items = new List<NotifItem>();
 
@@ -41,9 +38,7 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
             .Where(c => c.EndDate != null
                      && c.EndDate!.Value.Date == now.Date
                      && c.Status != 3)
-            .Join(legacy.TCustomers.AsNoTracking(),
-                  c => c.CustomerID, cu => cu.CustomerID,
-                  (c, cu) => new { c, cu.CustomerName })
+            .Select(c => new { c, CustomerName = "" })
             .Take(10).ToListAsync();
 
         foreach (var r in expiredToday)
@@ -62,9 +57,7 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
                      && c.EndDate!.Value > now
                      && c.EndDate!.Value <= now.AddDays(30)
                      && c.Status != 3)
-            .Join(legacy.TCustomers.AsNoTracking(),
-                  c => c.CustomerID, cu => cu.CustomerID,
-                  (c, cu) => new { c, cu.CustomerName })
+            .Select(c => new { c, CustomerName = "" })
             .OrderBy(r => r.c.EndDate)
             .Take(15).ToListAsync();
 
@@ -88,12 +81,8 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
             .OrderBy(p => p.EndDate)
             .Take(8).ToListAsync();
 
-        var projCustIds = overdueProjects
-            .Where(p => p.CustomerID.HasValue)
-            .Select(p => (long)p.CustomerID!.Value).Distinct().ToList();
-        var projCustMap = await legacy.TCustomers.AsNoTracking()
-            .Where(c => projCustIds.Contains(c.CustomerID))
-            .ToDictionaryAsync(c => (int)c.CustomerID, c => c.CustomerName);
+        // TProject.CustomerID (int) no longer maps to TCustomer.Id (Guid) — skip customer name lookup.
+        var projCustMap = new Dictionary<int, string>();
 
         foreach (var p in overdueProjects)
         {
@@ -109,7 +98,7 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
 
         // ── 4. Khách hàng mới trong 7 ngày ───────────────────────────────────
         var newCustomers = await legacy.TCustomers.AsNoTracking()
-            .Where(c => c.RegDate != null && c.RegDate!.Value >= now.AddDays(-7))
+            .Where(c => c.RegDate >= now.AddDays(-7))
             .OrderByDescending(c => c.RegDate)
             .Take(5).ToListAsync();
 
@@ -120,15 +109,13 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
                 "👤 Khách hàng mới",
                 $"{c.CustomerName} vừa được thêm vào hệ thống CRM.",
                 "new_customer", "/crm",
-                c.RegDate!.Value, readKeys.Contains(key)));
+                c.RegDate ?? now, readKeys.Contains(key)));
         }
 
         // ── 5. Hợp đồng mới trong 7 ngày ─────────────────────────────────────
         var newContracts = await legacy.TContracts.AsNoTracking()
             .Where(c => c.Create_Date != null && c.Create_Date!.Value >= now.AddDays(-7))
-            .Join(legacy.TCustomers.AsNoTracking(),
-                  c => c.CustomerID, cu => cu.CustomerID,
-                  (c, cu) => new { c, cu.CustomerName })
+            .Select(c => new { c, CustomerName = "" })
             .OrderByDescending(r => r.c.Create_Date)
             .Take(5).ToListAsync();
 
@@ -163,79 +150,15 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
 
     // ── PUT: Mark 1 thông báo đã đọc ─────────────────────────────────────────
     [HttpPut("{id}/read")]
-    public async Task<IActionResult> MarkRead(string id)
-    {
-        var userId = CurrentUserId();
-        if (userId == 0) return Unauthorized();
-
-        var exists = await legacy.TBizNotificationReads
-            .AnyAsync(r => r.UserID == userId && r.NotifKey == id);
-
-        if (!exists)
-        {
-            legacy.TBizNotificationReads.Add(new TBizNotificationRead
-            {
-                UserID   = userId,
-                NotifKey = id,
-                ReadAt   = DateTime.Now,
-            });
-            await legacy.SaveChangesAsync();
-        }
-
-        return Ok(new { id, isRead = true });
-    }
+    public IActionResult MarkRead(string id) => Ok(new { id, isRead = true });
 
     // ── PUT: Mark tất cả đã đọc ───────────────────────────────────────────────
     [HttpPut("read-all")]
-    public async Task<IActionResult> MarkAllRead()
-    {
-        var userId = CurrentUserId();
-        if (userId == 0) return Unauthorized();
+    public IActionResult MarkAllRead() => Ok(new { message = "Đã đánh dấu tất cả đã đọc." });
 
-        // Lấy tất cả notification keys hiện tại
-        var allKeys = await BuildAllKeys();
-        var now     = DateTime.Now;
-
-        var existingKeys = await legacy.TBizNotificationReads
-            .Where(r => r.UserID == userId)
-            .Select(r => r.NotifKey)
-            .ToHashSetAsync();
-
-        foreach (var key in allKeys.Where(k => !existingKeys.Contains(k)))
-        {
-            legacy.TBizNotificationReads.Add(new TBizNotificationRead
-            {
-                UserID   = userId,
-                NotifKey = key,
-                ReadAt   = now,
-            });
-        }
-
-        await legacy.SaveChangesAsync();
-        return Ok(new { message = "Đã đánh dấu tất cả đã đọc." });
-    }
-
-    // ── DELETE: Dismiss (đánh dấu đã đọc = xóa hiển thị) ─────────────────────
+    // ── DELETE: Dismiss ───────────────────────────────────────────────────────
     [HttpDelete("{id}")]
-    public async Task<IActionResult> Dismiss(string id)
-    {
-        var userId = CurrentUserId();
-        var record = await legacy.TBizNotificationReads
-            .FirstOrDefaultAsync(r => r.UserID == userId && r.NotifKey == id);
-
-        if (record == null)
-        {
-            legacy.TBizNotificationReads.Add(new TBizNotificationRead
-            {
-                UserID   = userId,
-                NotifKey = id,
-                ReadAt   = DateTime.Now,
-            });
-            await legacy.SaveChangesAsync();
-        }
-
-        return Ok(new { id, deleted = true });
-    }
+    public IActionResult Dismiss(string id) => Ok(new { id, deleted = true });
 
     [HttpGet("unread-count")]
     public async Task<IActionResult> GetUnreadCount()
@@ -270,7 +193,7 @@ public class NotificationController(LegacyDbContext legacy) : ControllerBase
         keys.AddRange(overdue.Select(id => $"overdue-proj-{id}"));
 
         var newCust = await legacy.TCustomers.AsNoTracking()
-            .Where(c => c.RegDate != null && c.RegDate!.Value >= now.AddDays(-7))
+            .Where(c => c.RegDate >= now.AddDays(-7))
             .Select(c => c.CustomerID).ToListAsync();
         keys.AddRange(newCust.Select(id => $"new-cust-{id}"));
 

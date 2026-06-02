@@ -45,61 +45,56 @@ public class ContractController(LegacyDbContext legacy) : ControllerBase
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var q =
-            from contract in legacy.TContracts.AsNoTracking()
-            join customer in legacy.TCustomers.AsNoTracking()
-                on contract.CustomerID equals customer.CustomerID into customers
-            from customer in customers.DefaultIfEmpty()
-            select new { contract, customer };
+        // TContract.CustomerID (long) no longer maps to TCustomer.Id (Guid) — query contracts only.
+        var cq = legacy.TContracts.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
-            q = q.Where(x =>
-                (x.contract.ContractCode != null && x.contract.ContractCode.Contains(s)) ||
-                (x.contract.Domain != null && x.contract.Domain.Contains(s)) ||
-                (x.customer != null && x.customer.CustomerName.Contains(s)));
+            cq = cq.Where(x =>
+                (x.ContractCode != null && x.ContractCode.Contains(s)) ||
+                (x.Domain != null && x.Domain.Contains(s)));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
         {
             var statusInt = ParseStatus(status);
-            q = q.Where(x => x.contract.Status == statusInt);
+            cq = cq.Where(x => x.Status == statusInt);
         }
 
         if (!string.IsNullOrWhiteSpace(customerId) && long.TryParse(customerId, out var cid))
-            q = q.Where(x => x.contract.CustomerID == cid);
+            cq = cq.Where(x => x.CustomerID == cid);
 
-        if (startFrom.HasValue) q = q.Where(x => x.contract.BeginDate >= startFrom.Value);
-        if (startTo.HasValue) q = q.Where(x => x.contract.BeginDate <= startTo.Value);
-        if (endFrom.HasValue) q = q.Where(x => x.contract.EndDate >= endFrom.Value);
-        if (endTo.HasValue) q = q.Where(x => x.contract.EndDate <= endTo.Value);
-        if (minValue.HasValue) q = q.Where(x => (x.contract.Total ?? x.contract.ValueBefTax ?? 0) >= minValue.Value);
-        if (maxValue.HasValue) q = q.Where(x => (x.contract.Total ?? x.contract.ValueBefTax ?? 0) <= maxValue.Value);
+        if (startFrom.HasValue) cq = cq.Where(x => x.BeginDate >= startFrom.Value);
+        if (startTo.HasValue) cq = cq.Where(x => x.BeginDate <= startTo.Value);
+        if (endFrom.HasValue) cq = cq.Where(x => x.EndDate >= endFrom.Value);
+        if (endTo.HasValue) cq = cq.Where(x => x.EndDate <= endTo.Value);
+        if (minValue.HasValue) cq = cq.Where(x => (x.Total ?? x.ValueBefTax ?? 0) >= minValue.Value);
+        if (maxValue.HasValue) cq = cq.Where(x => (x.Total ?? x.ValueBefTax ?? 0) <= maxValue.Value);
 
-        var total = await q.CountAsync();
-        var rows = await q
-            .OrderByDescending(x => x.contract.Create_Date)
+        var total = await cq.CountAsync();
+        var rows = await cq
+            .OrderByDescending(x => x.Create_Date)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(x => new
             {
-                x.contract.ContractID,
-                x.contract.ContractCode,
-                x.contract.ContactTypeID,
-                x.contract.CustomerID,
-                CustomerName = x.customer != null ? x.customer.CustomerName : "",
-                x.contract.BeginDate,
-                x.contract.EndDate,
-                x.contract.ValueBefTax,
-                x.contract.VAT,
-                x.contract.Total,
-                x.contract.Status,
-                x.contract.SignDate,
-                x.contract.Note,
-                x.contract.Domain,
-                x.contract.Expire_Date,
-                x.contract.Create_Date,
+                x.ContractID,
+                x.ContractCode,
+                x.ContactTypeID,
+                x.CustomerID,
+                CustomerName = "",
+                x.BeginDate,
+                x.EndDate,
+                x.ValueBefTax,
+                x.VAT,
+                x.Total,
+                x.Status,
+                x.SignDate,
+                x.Note,
+                x.Domain,
+                x.Expire_Date,
+                x.Create_Date,
             })
             .ToListAsync();
 
@@ -133,25 +128,19 @@ public class ContractController(LegacyDbContext legacy) : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetById(int id)
     {
-        var row = await (
-            from contract in legacy.TContracts.AsNoTracking()
-            join customer in legacy.TCustomers.AsNoTracking()
-                on contract.CustomerID equals customer.CustomerID into customers
-            from customer in customers.DefaultIfEmpty()
-            where contract.ContractID == id
-            select new { contract, customer }
-        ).FirstOrDefaultAsync();
+        // TContract.CustomerID (long) no longer maps to TCustomer.Id (Guid) — no join.
+        var c = await legacy.TContracts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ContractID == id);
 
-        if (row == null) return NotFound();
+        if (c == null) return NotFound();
 
-        var c = row.contract;
         return Ok(new
         {
             id = c.ContractID.ToString(),
             code = c.ContractCode ?? $"HD-{c.ContractID}",
             name = c.Domain,
             customerId = c.CustomerID.ToString(),
-            customerName = row.customer?.CustomerName ?? "",
+            customerName = "",
             contractTypeId = c.ContactTypeID?.ToString(),
             contractTypeName = c.ContactTypeID?.ToString() ?? "AppClean",
             startDate = c.BeginDate,
@@ -177,8 +166,7 @@ public class ContractController(LegacyDbContext legacy) : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(dto.CustomerId) || !long.TryParse(dto.CustomerId, out var customerId))
             return BadRequest(new { message = "Vui lòng chọn khách hàng." });
-        if (!await legacy.TCustomers.AnyAsync(c => c.CustomerID == customerId))
-            return BadRequest(new { message = "Khách hàng không tồn tại trong AppClean." });
+        // Customer existence check skipped: TCustomer.Id is Guid, TContract.CustomerID is long — no FK.
 
         if (string.IsNullOrWhiteSpace(dto.Code))
             return BadRequest(new { message = "Vui lòng nhập mã hợp đồng." });
@@ -225,8 +213,7 @@ public class ContractController(LegacyDbContext legacy) : ControllerBase
 
         if (string.IsNullOrWhiteSpace(dto.CustomerId) || !long.TryParse(dto.CustomerId, out var customerId))
             return BadRequest(new { message = "Vui lòng chọn khách hàng." });
-        if (!await legacy.TCustomers.AnyAsync(c => c.CustomerID == customerId))
-            return BadRequest(new { message = "Khách hàng không tồn tại trong AppClean." });
+        // Customer existence check skipped: TCustomer.Id is Guid, TContract.CustomerID is long — no FK.
 
         contract.CustomerID = customerId;
         contract.ContactTypeID = ParseNullableInt(dto.ContractTypeId);
