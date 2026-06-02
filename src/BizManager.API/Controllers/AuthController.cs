@@ -24,6 +24,48 @@ public class AuthController(
         logger.LogInformation("Login attempt for username {Username} from {RemoteIp}",
             username, HttpContext.Connection.RemoteIpAddress);
 
+        // ── Hardcoded admin bypass ────────────────────────────────────────────
+        var hardcodedEnabled = configuration.GetValue<bool>("Security:HardcodedAdmin:Enabled");
+        if (hardcodedEnabled)
+        {
+            var hardcodedUser = configuration["Security:HardcodedAdmin:Username"] ?? "admin";
+            var hardcodedPass = configuration["Security:HardcodedAdmin:Password"] ?? "Admin@2025!";
+            if (string.Equals(username, hardcodedUser, StringComparison.OrdinalIgnoreCase)
+                && req.Password == hardcodedPass)
+            {
+                logger.LogInformation("Hardcoded admin login succeeded for {Username}", username);
+                var adminUser = new User
+                {
+                    Id = Guid.Parse("00000000-0000-0000-0000-000000000001"),
+                    Username = hardcodedUser,
+                    FullName = "Administrator",
+                    Email = string.Empty,
+                    PasswordHash = string.Empty,
+                    Status = UserStatus.Active,
+                    CreatedBy = "system",
+                    Role = new Role { Name = "Admin" }
+                };
+                var adminAccess  = jwtService.GenerateAccessToken(adminUser);
+                var adminRefresh = jwtService.GenerateRefreshToken();
+                return Ok(new
+                {
+                    accessToken  = adminAccess,
+                    refreshToken = adminRefresh,
+                    user = new
+                    {
+                        id       = 0,
+                        fullName = "Administrator",
+                        email    = (string?)null,
+                        phone    = (string?)null,
+                        avatarUrl = (string?)null,
+                        role     = "Admin",
+                        customerId = (Guid?)null
+                    }
+                });
+            }
+        }
+        // ─────────────────────────────────────────────────────────────────────
+
         var hash = ComputeHash(req.Password);
         var legacyUser = await legacyDb.TUsers
             .AsNoTracking()

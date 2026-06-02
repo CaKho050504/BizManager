@@ -77,6 +77,39 @@ public class TCustomer
 
     [Column("Login_Password")]
     public string? Login_Password { get; set; }
+
+    [Column("ShortName")]
+    public string? ShortName { get; set; }
+
+    [Column("Website")]
+    public string? Website { get; set; }
+
+    [Column("Industry")]
+    public string? Industry { get; set; }
+
+    [Column("AnnualRevenue")]
+    public decimal? AnnualRevenue { get; set; }
+
+    [Column("EmployeeCount")]
+    public int? EmployeeCount { get; set; }
+
+    [Column("FirstContactDate")]
+    public DateTime? FirstContactDate { get; set; }
+
+    [Column("RepresentativeTitle")]
+    public string? RepresentativeTitle { get; set; }
+
+    [Column("CreatedBy")]
+    public string? CreatedBy { get; set; }
+
+    [Column("ModifiedAt")]
+    public DateTime? ModifiedAt { get; set; }
+
+    [Column("ModifiedBy")]
+    public string? ModifiedBy { get; set; }
+
+    [Column("IsDeleted")]
+    public bool IsDeleted { get; set; } = false;
 }
 
 // ── TContract ─────────────────────────────────────────────────────────────────

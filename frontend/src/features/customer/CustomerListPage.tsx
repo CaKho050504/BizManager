@@ -35,7 +35,7 @@ function fixVietnamese(str?: string | null): string {
 }
 
 interface Customer {
-  id: number
+  id: string
   code: string
   name: string
   shortName?: string
@@ -142,8 +142,8 @@ export default function CustomerListPage() {
   const [page, setPage]                   = useState(1)
   const [pageSize, setPageSize]           = useState(20)
   const [upsertOpen, setUpsertOpen]       = useState(false)
-  const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
-  const [detailCustomerId, setDetailCustomerId]     = useState<number | null>(null)
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null)
+  const [detailCustomerId, setDetailCustomerId]     = useState<string | null>(null)
   const [tourOpen, setTourOpen]                     = useState(false)
 
   useEffect(() => {
@@ -216,7 +216,7 @@ export default function CustomerListPage() {
   })
 
   const updateStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: string }) =>
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
       api.patch(`/customers/${id}/status`, { status }),
     onSuccess: (_, { id, status }) => {
       message.success(`Đã cập nhật trạng thái sang: ${STATUS_DEFS.find(s => s.value === status)?.label}`)
@@ -227,7 +227,7 @@ export default function CustomerListPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => api.delete(`/customers/${id}`),
+    mutationFn: (id: string) => api.delete(`/customers/${id}`),
     onSuccess: () => {
       message.success('Xóa khách hàng thành công!')
       queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -246,11 +246,11 @@ export default function CustomerListPage() {
     onError: () => { message.error('Ghi nhận hoạt động thất bại!') },
   })
 
-  const handleDragStart = (e: React.DragEvent, id: number) => e.dataTransfer.setData('customerId', String(id))
+  const handleDragStart = (e: React.DragEvent, id: string) => e.dataTransfer.setData('customerId', id)
   const handleDrop = (e: React.DragEvent, newStatus: string) => {
     e.preventDefault()
     const idStr = e.dataTransfer.getData('customerId')
-    if (idStr) updateStatusMutation.mutate({ id: Number(idStr), status: newStatus })
+    if (idStr) updateStatusMutation.mutate({ id: idStr, status: newStatus })
   }
 
   const handleEditClick = (record: Customer) => {
@@ -259,7 +259,7 @@ export default function CustomerListPage() {
     setUpsertOpen(true)
   }
 
-  const handleDeleteClick = (id: number) => {
+  const handleDeleteClick = (id: string) => {
     Modal.confirm({
       title: 'Xác nhận xóa',
       content: 'Bạn có chắc chắn muốn xóa khách hàng này khỏi hệ thống? Hành động này không thể hoàn tác.',
@@ -282,7 +282,7 @@ export default function CustomerListPage() {
         const displayName = fixVietnamese(record.name)
         const initials = displayName.trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase() || '?'
         const colors = ['#0ea5e9', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4']
-        const colorIndex = record.id % colors.length
+        const colorIndex = record.id.charCodeAt(0) % colors.length
         return (
           <div style={{
             width: 36, height: 36, borderRadius: '50%',
@@ -441,7 +441,7 @@ export default function CustomerListPage() {
           { label: 'Tạm ngưng/Hủy',  value: customerData?.items.filter(c => c.status === 'Inactive' || c.status === 'Lost').length ?? 0, color: '#f59e0b', bg: '#fef3c7' },
         ].map(stat => (
           <Col xs={12} sm={6} key={stat.label}>
-            <Card bordered={false} style={{ height: '100%' }}>
+            <Card variant="borderless" style={{ height: '100%' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <div style={{
                   width: 40, height: 40, borderRadius: 10,
