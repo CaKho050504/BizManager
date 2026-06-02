@@ -164,15 +164,8 @@ public class CustomerController(LegacyDbContext legacy) : ControllerBase
             ContactPhone   = dto.ContactPhone?.Trim(),
             CustomerSource   = dto.Source?.Trim(),
             Note             = dto.Note?.Trim(),
-            Nganh_Nghe       = dto.Industry?.Trim(),
             Status           = si,
             RegDate          = DateTime.UtcNow,
-            KH_Cong_Ty       = dto.IsCompany,
-            RegionID         = 0,
-            Staff_ID         = 0,
-            Tiem_Nang_ID     = 0,
-            Total_Contract   = 0,
-            Total_Payment    = 0,
         };
 
         try

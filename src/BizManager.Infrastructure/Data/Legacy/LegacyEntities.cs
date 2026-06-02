@@ -78,26 +78,13 @@ public class TCustomer
     [Column("Login_Password")]
     public string? Login_Password { get; set; }
 
-    [Column("Nganh_Nghe")]
-    public string? Nganh_Nghe { get; set; }
-
-    [Column("KH_Cong_Ty")]
-    public bool? KH_Cong_Ty { get; set; }
-
-    [Column("RegionID")]
-    public int? RegionID { get; set; }
-
-    [Column("Staff_ID")]
-    public int? Staff_ID { get; set; }
-
-    [Column("Tiem_Nang_ID")]
-    public int? Tiem_Nang_ID { get; set; }
-
-    [Column("Total_Contract")]
-    public decimal? Total_Contract { get; set; }
-
-    [Column("Total_Payment")]
-    public decimal? Total_Payment { get; set; }
+    [NotMapped] public string? Nganh_Nghe { get; set; }
+    [NotMapped] public bool? KH_Cong_Ty { get; set; }
+    [NotMapped] public int? RegionID { get; set; }
+    [NotMapped] public int? Staff_ID { get; set; }
+    [NotMapped] public int? Tiem_Nang_ID { get; set; }
+    [NotMapped] public decimal? Total_Contract { get; set; }
+    [NotMapped] public decimal? Total_Payment { get; set; }
 }
 
 // ── TContract ─────────────────────────────────────────────────────────────────
