@@ -55,7 +55,7 @@ interface KeywordForm {
 
 const STATUS_OPTS = [
   { value: 'Active',   label: 'Đang theo dõi' },
-  { value: 'inactive', label: 'Tạm dừng' },
+  { value: 'Inactive', label: 'Tạm dừng' },
 ]
 
 const SORT_OPTS = [

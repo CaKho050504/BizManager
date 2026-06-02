@@ -66,8 +66,8 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         if (!string.IsNullOrWhiteSpace(group))
             q = q.Where(k => k.Phan_Nhom == group);
 
-        if (status == "active")   q = q.Where(k => k.Status == 1);
-        else if (status == "inactive") q = q.Where(k => k.Status == 0);
+        if (status == "active")        q = q.Where(k => k.Status == 1);
+        else if (status == "inactive") q = q.Where(k => k.Status != 1);
 
         // Lọc theo tier nhanh
         q = tier switch

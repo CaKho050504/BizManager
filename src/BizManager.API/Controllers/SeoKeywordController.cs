@@ -30,8 +30,13 @@ public class SeoKeywordController(LegacyDbContext legacy) : ControllerBase
         if (!string.IsNullOrWhiteSpace(search))
             q = q.Where(k => k.Keyword != null && k.Keyword.Contains(search));
 
-        if (!string.IsNullOrWhiteSpace(status) && int.TryParse(status, out var statusInt))
-            q = q.Where(k => k.Status == statusInt);
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            if (status.Equals("Active", StringComparison.OrdinalIgnoreCase))
+                q = q.Where(k => k.Status == 1);
+            else
+                q = q.Where(k => k.Status != 1);
+        }
 
         if (seoId.HasValue)
             q = q.Where(k => k.SEO_ID == seoId.Value);
