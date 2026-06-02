@@ -187,28 +187,31 @@ export default function AppLayout() {
     navigate('/login')
   }
 
+  const notifQueryKey = isPortal ? ['portal-notifications'] : ['notifications']
+
   const { data: notifications } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => api.get('/notifications', { params: { pageSize: 8 } })
-      .then(r => r.data as NotificationResponse),
-    refetchInterval: 30_000,
+    queryKey: notifQueryKey,
+    queryFn: () => isPortal
+      ? api.get('/portal/notifications').then(r => r.data as NotificationResponse)
+      : api.get('/notifications', { params: { pageSize: 8 } }).then(r => r.data as NotificationResponse),
+    refetchInterval: 60_000,
   })
 
   const refreshNotifications = () =>
-    queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    queryClient.invalidateQueries({ queryKey: notifQueryKey })
 
   const markReadMutation = useMutation({
-    mutationFn: (id: string) => api.put(`/notifications/${id}/read`),
+    mutationFn: (id: string) => isPortal ? Promise.resolve() : api.put(`/notifications/${id}/read`),
     onSuccess: refreshNotifications,
   })
 
   const markAllReadMutation = useMutation({
-    mutationFn: () => api.put('/notifications/read-all'),
+    mutationFn: () => isPortal ? Promise.resolve() : api.put('/notifications/read-all'),
     onSuccess: refreshNotifications,
   })
 
   const deleteNotificationMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/notifications/${id}`),
+    mutationFn: (id: string) => isPortal ? Promise.resolve() : api.delete(`/notifications/${id}`),
     onSuccess: refreshNotifications,
   })
 
@@ -268,6 +271,7 @@ export default function AppLayout() {
     project_overdue:  { color: '#fa8c16', bg: '#fff7e6' },
     new_customer:     { color: '#1677ff', bg: '#e6f4ff' },
     new_contract:     { color: '#52c41a', bg: '#f6ffed' },
+    new_article:      { color: '#8b5cf6', bg: '#ede9fe' },
     info:             { color: '#1677ff', bg: '#e6f4ff' },
   }
 
@@ -335,6 +339,7 @@ export default function AppLayout() {
                     : item.type === 'warning' || item.type === 'project_overdue' ? '⚠️'
                     : item.type === 'new_customer' ? '👤'
                     : item.type === 'new_contract' ? '📄'
+                    : item.type === 'new_article' ? '📝'
                     : '🔔'}
                 </div>
 

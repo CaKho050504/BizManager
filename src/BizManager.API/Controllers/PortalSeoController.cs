@@ -482,4 +482,141 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
 
         return Ok(new { domains = byDomain, totalVisits, uniqueIp, visitsByDay, topPages });
     }
+
+    // ── GET: Thông báo của khách hàng ────────────────────────────────────────
+    [HttpGet("/api/portal/notifications")]
+    public async Task<IActionResult> GetNotifications()
+    {
+        if (!TryGetCustomerId(out var customerId))
+            return Forbid();
+
+        var now   = DateTime.Now;
+        var items = new List<PortalNotifItem>();
+
+        // 1. Hợp đồng hết hạn hôm nay
+        var expiredToday = await legacy.TContracts.AsNoTracking()
+            .Where(c => c.CustomerID == customerId
+                     && c.EndDate != null
+                     && c.EndDate!.Value.Date == now.Date
+                     && c.Status != 3)
+            .Take(3).ToListAsync();
+
+        foreach (var c in expiredToday)
+            items.Add(new PortalNotifItem(
+                $"exp-today-{c.ContractID}",
+                "🔴 Hợp đồng hết hạn hôm nay",
+                $"HĐ {c.ContractCode ?? $"#{c.ContractID}"} đã hết hạn hôm nay.",
+                "contract_expired", "/portal/contracts", now));
+
+        // 2. Hợp đồng sắp hết hạn ≤ 30 ngày
+        var soonExpire = await legacy.TContracts.AsNoTracking()
+            .Where(c => c.CustomerID == customerId
+                     && c.EndDate != null
+                     && c.EndDate!.Value > now
+                     && c.EndDate!.Value <= now.AddDays(30)
+                     && c.Status != 3)
+            .OrderBy(c => c.EndDate)
+            .Take(5).ToListAsync();
+
+        foreach (var c in soonExpire)
+        {
+            var d = (int)(c.EndDate!.Value - now).TotalDays;
+            items.Add(new PortalNotifItem(
+                $"exp-soon-{c.ContractID}",
+                d <= 7 ? $"⚠ Hợp đồng sắp hết hạn — còn {d} ngày" : $"Hợp đồng hết hạn sau {d} ngày",
+                $"HĐ {c.ContractCode ?? $"#{c.ContractID}"} hết hạn vào {c.EndDate!.Value:dd/MM/yyyy}.",
+                d <= 7 ? "warning" : "info", "/portal/contracts",
+                now.AddSeconds(-d * 60)));
+        }
+
+        // 3. Bài viết SEO mới đăng trong 7 ngày
+        var projectIds = await legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId)
+            .Select(p => p.ProjectID).ToListAsync();
+
+        if (projectIds.Count > 0)
+        {
+            var kwIds = await legacy.TSeoKeywords.AsNoTracking()
+                .Where(k => k.SEO_ID.HasValue && projectIds.Contains(k.SEO_ID.Value))
+                .Select(k => k.ID_Keyword).ToListAsync();
+
+            if (kwIds.Count > 0)
+            {
+                var newArticles = await legacy.TSeoBaiViets.AsNoTracking()
+                    .Where(a => a.ID_Keyword.HasValue
+                             && kwIds.Contains(a.ID_Keyword.Value)
+                             && a.Status == 3
+                             && a.Finish_Date >= now.AddDays(-7))
+                    .OrderByDescending(a => a.Finish_Date)
+                    .Take(5).ToListAsync();
+
+                foreach (var a in newArticles)
+                    items.Add(new PortalNotifItem(
+                        $"article-{a.ID_BaiViet}",
+                        "📝 Bài viết mới được đăng",
+                        a.Title ?? "Bài viết SEO mới đã được xuất bản.",
+                        "new_article", "/portal/seo/articles",
+                        a.Finish_Date ?? now));
+            }
+        }
+
+        var sorted = items.OrderByDescending(n => n.CreatedAt).Take(10).ToList();
+        return Ok(new
+        {
+            total  = sorted.Count,
+            unread = sorted.Count,
+            items  = sorted.Select(n => new
+            {
+                id        = n.Id,
+                title     = n.Title,
+                content   = n.Content,
+                type      = n.Type,
+                isRead    = false,
+                linkUrl   = n.LinkUrl,
+                createdAt = n.CreatedAt,
+            }),
+        });
+    }
+
+    // ── PUT: Cập nhật thông tin liên hệ của khách hàng ──────────────────────
+    [HttpPut("/api/portal/profile")]
+    public async Task<IActionResult> UpdateProfile([FromBody] PortalProfileUpdateDto dto)
+    {
+        if (!TryGetCustomerId(out var customerId))
+            return Forbid();
+
+        var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == customerId);
+        if (customer is null) return NotFound();
+
+        if (!string.IsNullOrWhiteSpace(dto.ContactName))
+            customer.ContactName = dto.ContactName.Trim();
+        if (dto.Phone is not null)
+            customer.Phone = dto.Phone.Trim();
+        if (dto.Email is not null)
+            customer.Email = dto.Email.Trim();
+
+        await legacy.SaveChangesAsync();
+
+        return Ok(new
+        {
+            Id        = (object)customerId,
+            FullName  = customer.ContactName ?? customer.CustomerName,
+            Email     = customer.Email,
+            Phone     = customer.Phone,
+            AvatarUrl = (string?)null,
+            role      = "Customer",
+            isLegacy  = false,
+        });
+    }
 }
+
+sealed record PortalNotifItem(
+    string   Id,
+    string   Title,
+    string   Content,
+    string   Type,
+    string   LinkUrl,
+    DateTime CreatedAt
+);
+
+public record PortalProfileUpdateDto(string? ContactName, string? Phone, string? Email);
