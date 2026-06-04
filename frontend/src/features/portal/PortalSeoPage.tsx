@@ -83,8 +83,15 @@ function keywordStatusBadge(status: string, currentRank?: number) {
       </Space>
     )
   }
-  // inactive hoặc không xác định
-  return <Tag color="default" style={{ fontSize: 11 }}>○ Tạm dừng</Tag>
+  const inTop = currentRank && currentRank <= 10
+  return (
+    <Space size={4} wrap>
+      <Tag color="processing" style={{ fontWeight: 600, fontSize: 11 }}>● Đang làm</Tag>
+      <Tag color={inTop ? 'green' : 'orange'} style={{ fontSize: 10, borderRadius: 10 }}>
+        {inTop ? 'Đã đạt' : 'Không đạt'}
+      </Tag>
+    </Space>
+  )
 }
 
 
@@ -303,7 +310,7 @@ function KeywordsTab() {
 
   // Nhãn filter đang active cho chart title
   const chartFilterLabel = [
-    status  && ({ top: 'Đã lên top', active: 'Đang làm', maintenance: 'Bảo trì', inactive: 'Tạm dừng' } as any)[status],
+    status  && ({ top: 'Đã lên top', active: 'Đang làm', maintenance: 'Bảo trì', inactive: 'Đang làm' } as any)[status],
     group   && `Nhóm: ${group}`,
     tier    && ({ top3: 'Top 3', top10: 'Top 10', top30: 'Top 30', unranked: 'Chưa hạng' } as any)[tier],
   ].filter(Boolean).join(' · ')
@@ -344,7 +351,7 @@ function KeywordsTab() {
         status:      r.status === 'top' ? 'Đã lên top' :
                      r.status === 'maintenance' ? 'Bảo trì' :
                      r.status === 'active' ? (r.currentRank && r.currentRank <= 10 ? 'Đang làm (Đã đạt)' : 'Đang làm (Không đạt)') :
-                     'Tạm dừng',
+                     (r.currentRank && r.currentRank <= 10 ? 'Đang làm (Đã đạt)' : 'Đang làm (Không đạt)'),
         link:        r.link ?? '',
         lastIndexDate: r.lastIndexDate ? new Date(r.lastIndexDate).toLocaleDateString('vi-VN') : '',
       }))
@@ -398,7 +405,7 @@ function KeywordsTab() {
   }
 
   const statusLabelMap: Record<string, string> = {
-    top: 'Đã lên top', active: 'Đang làm', maintenance: 'Bảo trì', inactive: 'Tạm dừng',
+    top: 'Đã lên top', active: 'Đang làm', maintenance: 'Bảo trì', inactive: 'Đang làm',
   }
 
   // Active filter tags
@@ -535,7 +542,6 @@ function KeywordsTab() {
             { value: 'top',           label: '★ Đã lên top', color: '#d97706',  bg: '#fef3c7' },
             { value: 'active',        label: '● Đang làm',   color: '#0ea5e9',  bg: '#e0f2fe' },
             { value: 'maintenance',   label: '⚙ Bảo trì',   color: '#0891b2',  bg: '#cffafe' },
-            { value: 'inactive',      label: '○ Tạm dừng',  color: '#94a3b8',  bg: '#f1f5f9' },
           ].map(opt => {
             const isActive = status === opt.value
             return (
@@ -721,7 +727,6 @@ function KeywordsTab() {
               { value: 'top',         label: '★ Đã lên top' },
               { value: 'active',      label: '● Đang làm' },
               { value: 'maintenance', label: '⚙ Bảo trì' },
-              { value: 'inactive',    label: '○ Tạm dừng' },
             ]} />
           <Select allowClear placeholder="Nhóm TK" value={group}
             onChange={v => { setGroup(v); setPage(1) }} style={{ width: 150 }}

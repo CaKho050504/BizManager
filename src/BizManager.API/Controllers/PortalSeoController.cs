@@ -72,10 +72,9 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         if (!string.IsNullOrWhiteSpace(group))
             q = q.Where(k => k.Phan_Nhom == group);
 
-        if (status == "active")             q = q.Where(k => k.Status == 1);
+        if (status == "active")             q = q.Where(k => k.Status == 1 || k.Status == 0 || k.Status == null || (k.Status != 2 && k.Status != 3));
         else if (status == "top")           q = q.Where(k => k.Status == 2);
         else if (status == "maintenance")   q = q.Where(k => k.Status == 3);
-        else if (status == "inactive")      q = q.Where(k => k.Status == 0 || k.Status == null || (k.Status != 1 && k.Status != 2 && k.Status != 3));
 
         // Lọc theo tier nhanh
         q = tier switch
@@ -115,7 +114,7 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
                 link          = k.Link,
                 status        = k.Status == 1 ? "active" :
                                 k.Status == 2 ? "top" :
-                                k.Status == 3 ? "maintenance" : "inactive",
+                                k.Status == 3 ? "maintenance" : "active",
                 createdAt     = k.Create_Date,
                 lastIndexDate = k.Last_Index_Date,
             })

@@ -247,10 +247,10 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
     ...(keywordData?.items ?? []).map((k: KeywordResult) => {
       const rank = isPortal ? k.currentRank : k.ranking;
       const statusLabel = isPortal 
-        ? (k.status === 'active' ? 'Đang SEO' : 'Tạm dừng')
+        ? 'Đang làm'
         : k.status;
       const tagColor = isPortal
-        ? (k.status === 'active' ? 'green' : 'orange')
+        ? 'green'
         : STATUS_COLOR[k.status];
       return {
         key: `keyword-${k.id}`,

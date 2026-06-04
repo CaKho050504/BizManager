@@ -57,7 +57,6 @@ const STATUS_OPTS = [
   { value: 'Top',         label: '★ Đã lên top' },
   { value: 'Active',      label: '● Đang làm' },
   { value: 'Maintenance', label: '⚙ Bảo trì' },
-  { value: 'Inactive',    label: '○ Tạm dừng' },
 ]
 
 const STATUS_COLOR: Record<string, string> = {
@@ -65,7 +64,7 @@ const STATUS_COLOR: Record<string, string> = {
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  Top: 'Đã lên top', Active: 'Đang làm', Maintenance: 'Bảo trì', Inactive: 'Tạm dừng',
+  Top: 'Đã lên top', Active: 'Đang làm', Maintenance: 'Bảo trì', Inactive: 'Đang làm',
 }
 
 const SORT_OPTS = [
