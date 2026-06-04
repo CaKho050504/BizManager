@@ -1,4 +1,4 @@
-import { Card, Row, Col, Statistic, Progress, Table, Tag, Typography, Button, Space, Empty, Skeleton } from 'antd'
+import { Card, Row, Col, Statistic, Table, Tag, Typography, Button, Space, Empty, Skeleton } from 'antd'
 import {
   ProjectOutlined, CustomerServiceOutlined,
   PlayCircleOutlined, ArrowRightOutlined,
@@ -9,6 +9,7 @@ import {
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip as RTooltip, ResponsiveContainer, LabelList,
+  PieChart, Pie, Cell,
 } from 'recharts'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -23,6 +24,18 @@ export default function PortalDashboardPage() {
   const navigate = useNavigate()
   const { user } = useAuthStore()
   const { currentProjectId, currentProject, projects } = useProjectStore()
+  const tone = {
+    text: '#1f2937',
+    muted: '#6b7280',
+    accent: '#2563eb',
+    accentSoft: '#eff6ff',
+    green: '#059669',
+    greenSoft: '#ecfdf5',
+    purpleSoft: '#f5f3ff',
+    orangeSoft: '#fff7ed',
+    border: '#e5e7eb',
+  }
+  const statValueStyle = { color: tone.text, fontWeight: 800 }
 
   const { data: allProjects = [], isLoading: loadingProjects } = useQuery({
     queryKey: ['portal-dashboard-projects'],
@@ -59,6 +72,19 @@ export default function PortalDashboardPage() {
     }).then(r => r.data),
   })
 
+  const { data: articleData, isLoading: loadingArticles } = useQuery({
+    queryKey: ['portal-dashboard-articles', currentProjectId],
+    queryFn: () => api.get('/portal/seo/articles', {
+      params: {
+        page: 1,
+        pageSize: 5,
+        sortBy: 'created',
+        sortDir: 'desc',
+        projectId: currentProjectId || undefined,
+      },
+    }).then(r => r.data),
+  })
+
   // Từ khóa biến động lớn (|diff| >= 5)
   const { data: kwChangeData } = useQuery({
     queryKey: ['portal-dashboard-kw-changes', currentProjectId],
@@ -84,8 +110,19 @@ export default function PortalDashboardPage() {
     t.status !== 'Closed' && t.status !== 'Resolved' && t.status !== 4 && t.status !== 5
   )
 
-  const totalArticles = (reportData?.articleByStatus as any[] ?? []).reduce((sum: number, s: any) => sum + (s.count ?? 0), 0)
-  const publishedArticles = (reportData?.articleByStatus as any[] ?? []).find((s: any) => s.statusLabel === 'Đã đăng')?.count ?? 0
+  const articleStatusRows: any[] = reportData?.articleByStatus ?? []
+  const totalArticles = articleStatusRows.reduce((sum: number, s: any) => sum + (s.count ?? 0), 0)
+  const publishedArticles = articleStatusRows.find((s: any) => s.statusLabel === 'Đã đăng')?.count ?? 0
+  const reviewingArticles = articleStatusRows.find((s: any) => s.statusLabel === 'Chờ duyệt')?.count ?? 0
+  const workingArticles = articleStatusRows.find((s: any) => s.statusLabel === 'Đang làm')?.count ?? 0
+  const draftArticles = articleStatusRows.find((s: any) => s.statusLabel === 'Nháp')?.count ?? 0
+  const articleChartData = [
+    { name: 'Đã đăng', value: publishedArticles, color: '#059669' },
+    { name: 'Chờ duyệt', value: reviewingArticles, color: '#d97706' },
+    { name: 'Đang làm', value: workingArticles, color: '#2563eb' },
+    { name: 'Nháp', value: draftArticles, color: '#94a3b8' },
+  ].filter(item => item.value > 0)
+  const latestArticles: any[] = articleData?.items ?? []
 
   // Project Summary Card — chỉ hiện khi đang chọn 1 dự án cụ thể
   const selectedProject = currentProject()
@@ -95,17 +132,39 @@ export default function PortalDashboardPage() {
 
   const { switchProject } = useProjectStore()
 
+  const goToKeyword = (keyword?: string) => {
+    const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''
+    navigate(`/portal/seo/keywords${query}`)
+  }
+
+  const goToArticle = (article: any) => {
+    const params = new URLSearchParams()
+    if (article?.keyword) params.set('keyword', article.keyword)
+    if (article?.id) params.set('articleId', String(article.id))
+    const query = params.toString()
+    navigate(`/portal/seo/articles${query ? `?${query}` : ''}`)
+  }
+
+  const getProjectStatusMeta = (status: any) => {
+    if (status === 'InProgress' || status === 2) return { label: 'Đang thực hiện', color: 'blue' }
+    if (status === 'Active' || status === 1) return { label: 'Đang hoạt động', color: 'green' }
+    if (status === 'Completed' || status === 3) return { label: 'Hoàn thành', color: 'default' }
+    if (status === 'Paused' || status === 4) return { label: 'Tạm dừng', color: 'gold' }
+    if (status === 'Cancelled' || status === 5) return { label: 'Đã hủy', color: 'red' }
+    return { label: status ? String(status) : 'Chưa cập nhật', color: 'default' }
+  }
+
   const projectColumns = [
     {
       title: 'Dự án', dataIndex: 'name',
       render: (v: string, r: any) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {currentProjectId === r.id && (
-            <CheckCircleFilled style={{ color: '#1677ff', fontSize: 13, flexShrink: 0 }} />
+            <CheckCircleFilled style={{ color: tone.accent, fontSize: 13, flexShrink: 0 }} />
           )}
           <Text
             strong
-            style={{ color: '#1677ff', cursor: 'pointer' }}
+            style={{ color: tone.accent, cursor: 'pointer' }}
             onClick={() => { switchProject(r.id); navigate('/portal/seo/keywords') }}
           >
             {v}
@@ -114,8 +173,11 @@ export default function PortalDashboardPage() {
       ),
     },
     {
-      title: 'Tiến độ', dataIndex: 'progress', width: 140,
-      render: (v: number) => <Progress percent={v ?? 0} size="small" />,
+      title: 'Trạng thái', dataIndex: 'status', width: 140,
+      render: (v: any) => {
+        const meta = getProjectStatusMeta(v)
+        return <Tag color={meta.color}>{meta.label}</Tag>
+      },
     },
     {
       title: 'Hạn', dataIndex: 'endDate', width: 110,
@@ -142,6 +204,45 @@ export default function PortalDashboardPage() {
     },
   ]
 
+  const articleColumns = [
+    {
+      title: 'Bài viết', dataIndex: 'title',
+      render: (v: string, r: any) => (
+        <div style={{ minWidth: 0 }}>
+          <Text
+            strong
+            style={{ fontSize: 13, color: tone.text, cursor: 'pointer' }}
+            ellipsis
+            onClick={() => goToArticle(r)}
+          >
+            {v}
+          </Text>
+          {r.keyword && (
+            <Text
+              type="secondary"
+              style={{ display: 'block', fontSize: 11, cursor: 'pointer' }}
+              ellipsis
+              onClick={() => goToArticle(r)}
+            >
+              Từ khóa: {r.keyword}
+            </Text>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: 'Trạng thái', dataIndex: 'statusLabel', width: 110,
+      render: (v: string) => {
+        const color = v === 'Đã đăng' ? 'green' : v === 'Chờ duyệt' ? 'gold' : v === 'Đang làm' ? 'blue' : 'default'
+        return <Tag color={color}>{v || 'Nháp'}</Tag>
+      },
+    },
+    {
+      title: 'Ngày tạo', dataIndex: 'createdAt', width: 110,
+      render: (v: string) => v ? dayjs(v).format('DD/MM/YYYY') : '—',
+    },
+  ]
+
   const topPages: any[] = leadData?.topPages ?? []
   const visitsByDay: any[] = (leadData?.visitsByDay ?? []).slice(-7)
 
@@ -160,7 +261,7 @@ export default function PortalDashboardPage() {
     {
       title: 'Lượt xem', dataIndex: 'count', width: 90, align: 'right' as const,
       render: (v: number) => (
-        <Text strong style={{ color: '#10b981' }}>{(v ?? 0).toLocaleString('vi-VN')}</Text>
+        <Text strong style={{ color: tone.text }}>{(v ?? 0).toLocaleString('vi-VN')}</Text>
       ),
     },
   ]
@@ -170,7 +271,7 @@ export default function PortalDashboardPage() {
 
       {/* Welcome Banner */}
       <div style={{
-        background: 'linear-gradient(135deg, #001b31 0%, #0ea5e9 100%)',
+        background: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)',
         borderRadius: 12, padding: '20px 24px',
       }}>
         <Space direction="vertical" size={4}>
@@ -189,43 +290,46 @@ export default function PortalDashboardPage() {
       {/* Project Summary Card — hiện khi chọn dự án cụ thể */}
       {selectedProject && projectInList && (
         <Card
-          style={{ borderLeft: '4px solid #1677ff', borderRadius: 10 }}
+          style={{ borderLeft: `4px solid ${tone.accent}`, borderRadius: 10 }}
           styles={{ body: { padding: '14px 20px' } }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <ProjectOutlined style={{ color: '#1677ff', fontSize: 16 }} />
-                <Text strong style={{ fontSize: 15, color: '#1677ff' }}>{selectedProject.name}</Text>
+                <ProjectOutlined style={{ color: tone.accent, fontSize: 16 }} />
+                <Text strong style={{ fontSize: 15, color: tone.accent }}>{selectedProject.name}</Text>
                 {projectInList?.domain && (
-                  <Text type="secondary" style={{ fontSize: 12 }}>
+                  <Text type="secondary" style={{ fontSize: 12, color: tone.muted }}>
                     — {projectInList.domain.replace(/^https?:\/\//, '').replace(/\/$/, '')}
                   </Text>
                 )}
               </div>
               <Row gutter={[24, 0]}>
                 <Col>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Từ khóa</Text>
-                  <div style={{ fontWeight: 700, fontSize: 18, color: '#0ea5e9' }}>{seoData?.stats?.total ?? '—'}</div>
+                  <Text type="secondary" style={{ fontSize: 11, color: tone.muted }}>Từ khóa</Text>
+                  <div style={{ fontWeight: 700, fontSize: 18, color: tone.text }}>{seoData?.stats?.total ?? '—'}</div>
                 </Col>
                 <Col>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Top 10</Text>
-                  <div style={{ fontWeight: 700, fontSize: 18, color: '#52c41a' }}>{seoData?.stats?.top10 ?? '—'}</div>
+                  <Text type="secondary" style={{ fontSize: 11, color: tone.muted }}>Top 10</Text>
+                  <div style={{ fontWeight: 700, fontSize: 18, color: tone.text }}>{seoData?.stats?.top10 ?? '—'}</div>
                 </Col>
                 <Col>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Bài viết</Text>
-                  <div style={{ fontWeight: 700, fontSize: 18, color: '#8b5cf6' }}>{totalArticles || '—'}</div>
+                  <Text type="secondary" style={{ fontSize: 11, color: tone.muted }}>Bài viết</Text>
+                  <div style={{ fontWeight: 700, fontSize: 18, color: tone.text }}>{totalArticles || '—'}</div>
                 </Col>
                 <Col>
-                  <Text type="secondary" style={{ fontSize: 11 }}>Lead (30 ngày)</Text>
-                  <div style={{ fontWeight: 700, fontSize: 18, color: '#10b981' }}>{(leadData?.totalVisits ?? 0).toLocaleString('vi-VN')}</div>
+                  <Text type="secondary" style={{ fontSize: 11, color: tone.muted }}>Lead (30 ngày)</Text>
+                  <div style={{ fontWeight: 700, fontSize: 18, color: tone.text }}>{(leadData?.totalVisits ?? 0).toLocaleString('vi-VN')}</div>
                 </Col>
-                {projectInList?.progress != null && (
-                  <Col style={{ minWidth: 120, display: 'var(--progress-col-display, flex)', flexDirection: 'column' }}>
-                    <Text type="secondary" style={{ fontSize: 11 }}>Tiến độ dự án</Text>
-                    <Progress percent={projectInList.progress ?? 0} size="small" style={{ marginTop: 4, minWidth: 100 }} />
-                  </Col>
-                )}
+                <Col>
+                  <Text type="secondary" style={{ fontSize: 11, color: tone.muted }}>Trạng thái</Text>
+                  <div style={{ marginTop: 3 }}>
+                    {(() => {
+                      const meta = getProjectStatusMeta(projectInList?.status)
+                      return <Tag color={meta.color} style={{ margin: 0 }}>{meta.label}</Tag>
+                    })()}
+                  </div>
+                </Col>
               </Row>
             </div>
             {projects.length > 1 && (
@@ -243,79 +347,79 @@ export default function PortalDashboardPage() {
       )}
 
       {/* Stat Cards */}
-      <Row gutter={[12, 12]}>
-        <Col xs={12} sm={12} md={8} lg={5}>
+      <Row gutter={[12, 12]} wrap>
+        <Col xs={24} sm={12} md={8} flex="1 1 210px">
           <Card size="small" hoverable onClick={() => navigate('/portal/seo/keywords')}
-            style={{ cursor: 'pointer', borderTop: '3px solid #0ea5e9' }}>
+            style={{ cursor: 'pointer', borderTop: `3px solid ${tone.border}`, height: '100%' }}>
             <Skeleton loading={loadingSeo} active paragraph={{ rows: 1 }}>
               <Statistic
                 title={<span style={{ fontSize: 12 }}>Từ khóa SEO</span>}
                 value={loadingSeo ? '—' : (seoData?.stats?.total ?? 0)}
-                prefix={<SearchOutlined style={{ color: '#0ea5e9' }} />}
-                valueStyle={{ color: '#0ea5e9', fontWeight: 800 }}
+                prefix={<SearchOutlined style={{ color: tone.accent }} />}
+                valueStyle={statValueStyle}
               />
               {(seoData?.stats?.top10 ?? 0) > 0 && (
-                <div style={{ fontSize: 11, color: '#52c41a', marginTop: 4 }}>
+                <div style={{ fontSize: 11, color: tone.green, marginTop: 4 }}>
                   <TrophyOutlined /> {seoData.stats.top10} Top 10
                 </div>
               )}
             </Skeleton>
           </Card>
         </Col>
-        <Col xs={12} sm={12} md={8} lg={5}>
+        <Col xs={24} sm={12} md={8} flex="1 1 210px">
           <Card size="small" hoverable onClick={() => navigate('/portal/lead')}
-            style={{ cursor: 'pointer', borderTop: '3px solid #10b981' }}>
+            style={{ cursor: 'pointer', borderTop: `3px solid ${tone.border}`, height: '100%' }}>
             <Skeleton loading={loadingLead} active paragraph={{ rows: 1 }}>
               <Statistic
                 title={<span style={{ fontSize: 12 }}>Lead (lượt truy cập)</span>}
                 value={loadingLead ? '—' : (leadData?.totalVisits ?? 0)}
-                prefix={<EyeOutlined style={{ color: '#10b981' }} />}
-                valueStyle={{ color: '#10b981', fontWeight: 800 }}
+                prefix={<EyeOutlined style={{ color: tone.accent }} />}
+                valueStyle={statValueStyle}
               />
-              <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>30 ngày qua</div>
+              <div style={{ fontSize: 11, color: tone.muted, marginTop: 4 }}>30 ngày qua</div>
             </Skeleton>
           </Card>
         </Col>
-        <Col xs={12} sm={12} md={8} lg={5}>
+        <Col xs={24} sm={12} md={8} flex="1 1 210px">
           <Card size="small" hoverable onClick={() => navigate('/portal/seo/articles')}
-            style={{ cursor: 'pointer', borderTop: '3px solid #8b5cf6' }}>
+            style={{ cursor: 'pointer', borderTop: `3px solid ${tone.border}`, height: '100%' }}>
             <Skeleton loading={loadingReport} active paragraph={{ rows: 1 }}>
               <Statistic
                 title={<span style={{ fontSize: 12 }}>Bài viết SEO</span>}
                 value={loadingReport ? '—' : totalArticles}
-                prefix={<FileTextOutlined style={{ color: '#8b5cf6' }} />}
-                valueStyle={{ color: '#8b5cf6', fontWeight: 800 }}
+                prefix={<FileTextOutlined style={{ color: tone.accent }} />}
+                valueStyle={statValueStyle}
               />
               {publishedArticles > 0 && (
-                <div style={{ fontSize: 11, color: '#52c41a', marginTop: 4 }}>
+                <div style={{ fontSize: 11, color: tone.green, marginTop: 4 }}>
                   <RiseOutlined /> {publishedArticles} đã đăng
                 </div>
               )}
             </Skeleton>
           </Card>
         </Col>
-        <Col xs={12} sm={12} md={12} lg={4}>
+        <Col xs={24} sm={12} md={8} flex="1 1 210px">
           <Card size="small" hoverable onClick={() => navigate('/portal/projects')}
-            style={{ cursor: 'pointer', borderTop: '3px solid #1677ff' }}>
+            style={{ cursor: 'pointer', borderTop: `3px solid ${tone.border}`, height: '100%' }}>
             <Skeleton loading={loadingProjects} active paragraph={{ rows: 1 }}>
               <Statistic
                 title={<span style={{ fontSize: 12 }}>Dự án đang chạy</span>}
                 value={loadingProjects ? '—' : activeProjects.length}
-                prefix={<PlayCircleOutlined style={{ color: '#1677ff' }} />}
-                valueStyle={{ color: '#1677ff', fontWeight: 800 }}
+                prefix={<PlayCircleOutlined style={{ color: tone.accent }} />}
+                valueStyle={statValueStyle}
               />
             </Skeleton>
           </Card>
         </Col>
-        <Col xs={12} sm={12} md={12} lg={5}>
+        <Col xs={24} sm={12} md={8} flex="1 1 210px">
           <Card size="small" hoverable onClick={() => navigate('/portal/tickets')}
-            style={{ cursor: 'pointer', borderTop: '3px solid #fa8c16' }}>
+            style={{ cursor: 'pointer', borderTop: `3px solid ${tone.border}`, height: '100%' }}>
             <Skeleton loading={loadingTickets} active paragraph={{ rows: 1 }}>
               <Statistic
                 title={<span style={{ fontSize: 12 }}>Yêu cầu đang mở</span>}
                 value={loadingTickets ? '—' : openTickets.length}
-                prefix={<CustomerServiceOutlined style={{ color: '#fa8c16' }} />}
-                valueStyle={{ color: '#fa8c16', fontWeight: 800 }}
+                prefix={<CustomerServiceOutlined style={{ color: tone.accent }} />}
+                valueStyle={statValueStyle}
               />
             </Skeleton>
           </Card>
@@ -325,11 +429,11 @@ export default function PortalDashboardPage() {
       {/* Quick actions */}
       <Row gutter={[12, 12]}>
         {[
-          { icon: <SearchOutlined />, label: 'Xem từ khóa SEO', sub: 'Theo dõi thứ hạng từ khóa', color: '#0ea5e9', path: '/portal/seo/keywords' },
-          { icon: <BarChartOutlined />, label: 'Thống kê Lead', sub: 'Lượt truy cập website', color: '#10b981', path: '/portal/lead' },
-          { icon: <FileTextOutlined />, label: 'Bài viết SEO', sub: 'Tiến độ sản xuất nội dung', color: '#8b5cf6', path: '/portal/seo/articles' },
-          { icon: <ProjectOutlined />, label: 'Dự án của tôi', sub: 'Xem tiến độ các dự án', color: '#1677ff', path: '/portal/projects' },
-          { icon: <CustomerServiceOutlined />, label: 'Hỗ trợ kỹ thuật', sub: 'Gửi yêu cầu hỗ trợ', color: '#fa8c16', path: '/portal/tickets' },
+          { icon: <SearchOutlined />, label: 'Xem từ khóa SEO', sub: 'Theo dõi thứ hạng từ khóa', path: '/portal/seo/keywords' },
+          { icon: <BarChartOutlined />, label: 'Thống kê Lead', sub: 'Lượt truy cập website', path: '/portal/lead' },
+          { icon: <FileTextOutlined />, label: 'Bài viết SEO', sub: 'Tiến độ sản xuất nội dung', path: '/portal/seo/articles' },
+          { icon: <ProjectOutlined />, label: 'Dự án của tôi', sub: 'Xem tiến độ các dự án', path: '/portal/projects' },
+          { icon: <CustomerServiceOutlined />, label: 'Hỗ trợ kỹ thuật', sub: 'Gửi yêu cầu hỗ trợ', path: '/portal/tickets' },
         ].map((item, i) => (
           <Col xs={12} sm={12} md={8} lg={4} key={i}>
             <Card hoverable onClick={() => navigate(item.path)}
@@ -337,15 +441,15 @@ export default function PortalDashboardPage() {
               styles={{ body: { padding: '16px 12px' } }}>
               <div style={{
                 width: 44, height: 44, borderRadius: '50%',
-                background: item.color + '18', display: 'flex',
+                background: tone.accentSoft, display: 'flex',
                 alignItems: 'center', justifyContent: 'center',
                 margin: '0 auto 10px',
-                fontSize: 20, color: item.color,
+                fontSize: 20, color: tone.accent,
               }}>
                 {item.icon}
               </div>
-              <Text strong style={{ fontSize: 13, display: 'block' }}>{item.label}</Text>
-              <Text type="secondary" style={{ fontSize: 11 }}>{item.sub}</Text>
+              <Text strong style={{ fontSize: 13, display: 'block', color: tone.text }}>{item.label}</Text>
+              <Text type="secondary" style={{ fontSize: 11, color: tone.muted }}>{item.sub}</Text>
             </Card>
           </Col>
         ))}
@@ -355,7 +459,7 @@ export default function PortalDashboardPage() {
       <Card
         title={
           <Space>
-            <BarChartOutlined style={{ color: '#10b981' }} />
+            <BarChartOutlined style={{ color: tone.accent }} />
             <span style={{ fontWeight: 700 }}>Thống kê Lead (7 ngày gần nhất)</span>
           </Space>
         }
@@ -428,7 +532,7 @@ export default function PortalDashboardPage() {
                         title: 'Lượt truy cập',
                         dataIndex: 'count',
                         align: 'right' as const,
-                        render: (v: number) => <Text strong style={{ color: '#0ea5e9' }}>{v.toLocaleString('vi-VN')}</Text>
+                        render: (v: number) => <Text strong style={{ color: tone.text }}>{v.toLocaleString('vi-VN')}</Text>
                       }
                     ]}
                     rowKey="date"
@@ -443,11 +547,95 @@ export default function PortalDashboardPage() {
         </Row>
       </Card>
 
+      {/* SEO Articles */}
+      <Card
+        title={
+          <Space>
+            <FileTextOutlined style={{ color: tone.accent }} />
+            <span style={{ fontWeight: 700 }}>SEO Bài viết</span>
+          </Space>
+        }
+        extra={
+          <Button type="link" size="small" onClick={() => navigate('/portal/seo/articles')} icon={<ArrowRightOutlined />} iconPosition="end">
+            Xem tất cả
+          </Button>
+        }
+      >
+        <Row gutter={[16, 16]} align="stretch">
+          <Col xs={24} lg={8}>
+            <Skeleton loading={loadingReport} active paragraph={{ rows: 3 }}>
+              {totalArticles > 0 ? (
+                <div style={{ border: `1px solid ${tone.border}`, borderRadius: 8, padding: 14, background: '#fff' }}>
+                  <ResponsiveContainer width="100%" height={210}>
+                    <PieChart>
+                      <Pie
+                        data={articleChartData}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={58}
+                        outerRadius={82}
+                        paddingAngle={2}
+                        stroke="#fff"
+                        strokeWidth={3}
+                      >
+                        {articleChartData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <RTooltip
+                        formatter={(value: any, name: any) => [
+                          Number(value).toLocaleString('vi-VN'),
+                          String(name),
+                        ]}
+                      />
+                      <text x="50%" y="46%" textAnchor="middle" dominantBaseline="central" style={{ fill: tone.text, fontSize: 26, fontWeight: 800 }}>
+                        {totalArticles.toLocaleString('vi-VN')}
+                      </text>
+                      <text x="50%" y="58%" textAnchor="middle" dominantBaseline="central" style={{ fill: tone.muted, fontSize: 12 }}>
+                        Tổng bài viết
+                      </text>
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                    {articleChartData.map(item => (
+                      <div key={item.name} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <span style={{ width: 9, height: 9, borderRadius: 999, background: item.color, flexShrink: 0 }} />
+                        <Text style={{ fontSize: 12, color: tone.muted }} ellipsis>{item.name}</Text>
+                        <Text strong style={{ marginLeft: 'auto', color: tone.text, fontSize: 12 }}>{item.value.toLocaleString('vi-VN')}</Text>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <Empty description="Chưa có dữ liệu bài viết" image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: '32px 0' }} />
+              )}
+            </Skeleton>
+          </Col>
+          <Col xs={24} lg={16}>
+            <Table
+              dataSource={latestArticles}
+              columns={articleColumns}
+              rowKey="id"
+              pagination={false}
+              size="small"
+              loading={loadingArticles}
+              scroll={{ x: 560 }}
+              onRow={(record: any) => ({
+                onClick: () => goToArticle(record),
+                style: { cursor: 'pointer' },
+              })}
+              locale={{ emptyText: <Empty description="Chưa có bài viết SEO" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+            />
+          </Col>
+        </Row>
+      </Card>
+
       {/* Detail tables */}
       <Row gutter={[12, 12]}>
-        <Col xs={24} lg={14}>
+        <Col xs={24} lg={12} style={{ display: 'flex' }}>
           <Card
-            title={<Space><PlayCircleOutlined style={{ color: '#1677ff' }} /><span style={{ fontWeight: 700 }}>Dự án đang thực hiện</span></Space>}
+            style={{ width: '100%', height: '100%' }}
+            title={<Space><PlayCircleOutlined style={{ color: tone.accent }} /><span style={{ fontWeight: 700 }}>Dự án đang thực hiện</span></Space>}
             extra={<Button type="link" size="small" onClick={() => navigate('/portal/projects')} icon={<ArrowRightOutlined />} iconPosition="end">Xem tất cả</Button>}
           >
             <Table
@@ -461,9 +649,10 @@ export default function PortalDashboardPage() {
             />
           </Card>
         </Col>
-        <Col xs={24} lg={10}>
+        <Col xs={24} lg={12} style={{ display: 'flex' }}>
           <Card
-            title={<Space><CustomerServiceOutlined style={{ color: '#fa8c16' }} /><span style={{ fontWeight: 700 }}>Yêu cầu hỗ trợ đang mở</span></Space>}
+            style={{ width: '100%', height: '100%' }}
+            title={<Space><CustomerServiceOutlined style={{ color: tone.accent }} /><span style={{ fontWeight: 700 }}>Yêu cầu hỗ trợ đang mở</span></Space>}
             extra={<Button type="link" size="small" onClick={() => navigate('/portal/tickets')} icon={<ArrowRightOutlined />} iconPosition="end">Xem tất cả</Button>}
           >
             <Table
@@ -500,11 +689,16 @@ export default function PortalDashboardPage() {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {bigChanges.map((kw: any) => (
-              <div key={kw.id} style={{
+              <div
+                key={kw.id}
+                onClick={() => goToKeyword(kw.keyword)}
+                title="Xem từ khóa này"
+                style={{
                 display: 'flex', alignItems: 'center', gap: 12,
                 padding: '6px 10px', borderRadius: 8,
                 background: kw.diff > 0 ? '#f0fdf4' : '#fef2f2',
                 border: `1px solid ${kw.diff > 0 ? '#bbf7d0' : '#fecaca'}`,
+                cursor: 'pointer',
               }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Text strong style={{ fontSize: 13 }} ellipsis>{kw.keyword}</Text>

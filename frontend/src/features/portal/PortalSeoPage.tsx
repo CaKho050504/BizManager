@@ -211,9 +211,11 @@ function ActiveFilters({ filters, onRemove }: {
 // ─────────────────────────────────────────────────────────────────────────────
 function KeywordsTab() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const keywordParam = searchParams.get('keyword') || ''
   const { currentProjectId } = useProjectStore()
-  const [search, setSearch]         = useState('')
-  const [tempSearch, setTempSearch] = useState('')
+  const [search, setSearch]         = useState(keywordParam)
+  const [tempSearch, setTempSearch] = useState(keywordParam)
   const [status, setStatus]         = useState<string | undefined>()
   const [group, setGroup]           = useState<string | undefined>()
   const [tier, setTier]             = useState<string | undefined>()
@@ -374,10 +376,24 @@ function KeywordsTab() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(tempSearch)
+      setSearchParams(prev => {
+        const newParams = new URLSearchParams(prev)
+        if (tempSearch) {
+          newParams.set('keyword', tempSearch)
+        } else {
+          newParams.delete('keyword')
+        }
+        return newParams
+      })
       setPage(1)
     }, 400)
     return () => clearTimeout(timer)
-  }, [tempSearch])
+  }, [setSearchParams, tempSearch])
+
+  useEffect(() => {
+    const kw = searchParams.get('keyword') || ''
+    setTempSearch(kw)
+  }, [searchParams])
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['portal-seo-keywords', params],
@@ -1000,6 +1016,7 @@ function KeywordsTab() {
 function ArticlesTab() {
   const [searchParams, setSearchParams] = useSearchParams()
   const keywordParam = searchParams.get('keyword') || ''
+  const articleIdParam = Number(searchParams.get('articleId') || 0) || null
 
   const [search, setSearch]         = useState('')
   const [tempSearch, setTempSearch] = useState('')
@@ -1012,7 +1029,7 @@ function ArticlesTab() {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [page, setPage]             = useState(1)
   const [pageSize, setPageSize]     = useState(20)
-  const [viewArtId, setViewArtId]     = useState<number | null>(null)
+  const [viewArtId, setViewArtId]     = useState<number | null>(articleIdParam)
   const [projectId, setProjectId]     = useState<number | undefined>()
   const [isExporting, setIsExporting] = useState(false)
   const { currentProjectId } = useProjectStore()
@@ -1079,8 +1096,14 @@ function ArticlesTab() {
   useEffect(() => {
     setProjectId(currentProjectId)
     setPage(1)
-    setViewArtId(null) // Tự động đóng drawer chi tiết bài viết khi đổi dự án
-  }, [currentProjectId])
+    if (!articleIdParam) {
+      setViewArtId(null)
+    }
+  }, [articleIdParam, currentProjectId])
+
+  useEffect(() => {
+    setViewArtId(articleIdParam)
+  }, [articleIdParam])
 
   const { data: detailArt, isFetching: detailArtLoading } = useQuery({
     queryKey: ['portal-seo-article-detail', viewArtId],
@@ -1185,7 +1208,14 @@ function ArticlesTab() {
           <Button
             type="link"
             style={{ padding: 0, fontWeight: 700, fontSize: 13, height: 'auto', textAlign: 'left', color: '#1e293b' }}
-            onClick={() => setViewArtId(r.id)}
+            onClick={() => {
+              setViewArtId(r.id)
+              setSearchParams(prev => {
+                const newParams = new URLSearchParams(prev)
+                newParams.set('articleId', String(r.id))
+                return newParams
+              })
+            }}
             onMouseEnter={e => { e.currentTarget.style.color = '#1677ff'; }}
             onMouseLeave={e => { e.currentTarget.style.color = '#1e293b'; }}
           >
@@ -1498,7 +1528,14 @@ function ArticlesTab() {
           </Space>
         }
         open={!!viewArtId}
-        onClose={() => setViewArtId(null)}
+        onClose={() => {
+          setViewArtId(null)
+          setSearchParams(prev => {
+            const newParams = new URLSearchParams(prev)
+            newParams.delete('articleId')
+            return newParams
+          })
+        }}
         width={760}
         footer={null}
         destroyOnClose
