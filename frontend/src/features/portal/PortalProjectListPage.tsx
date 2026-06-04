@@ -1,17 +1,19 @@
 import { useState } from 'react'
 import {
   Table, Button, Tag, Card, Row, Col, Drawer, Progress, Timeline, Empty,
-  Spin, Typography, Badge, Divider,
+  Spin, Typography, Badge, Divider, Tooltip,
 } from 'antd'
 import {
   ProjectOutlined, ClockCircleOutlined, EyeOutlined,
   CalendarOutlined, UserOutlined, CheckCircleOutlined, SyncOutlined,
-  PlayCircleOutlined,
+  PlayCircleOutlined, SearchOutlined, CheckOutlined,
 } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import api from '../../lib/axios'
 import PageHeader from '../../components/common/PageHeader'
 import dayjs from 'dayjs'
+import { useProjectStore } from '../../store/projectStore'
 
 const { Text, Paragraph } = Typography
 
@@ -63,7 +65,14 @@ const TASK_STATUS_DEFS: Record<string, { label: string; color: string }> = {
 }
 
 export default function PortalProjectListPage() {
+  const navigate = useNavigate()
+  const { currentProjectId, switchProject } = useProjectStore()
   const [detailProjectId, setDetailProjectId] = useState<number | null>(null)
+
+  function handleSelectProject(id: number) {
+    switchProject(id)
+    navigate('/portal/seo/keywords')
+  }
 
   // Lấy danh sách dự án của riêng khách hàng
   const { data: projects, isLoading } = useQuery({
@@ -83,24 +92,31 @@ export default function PortalProjectListPage() {
       title: 'Tên dự án',
       dataIndex: 'name',
       render: (v: string, record: PortalProject) => (
-        <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, fontSize: 13.5 }}
-          onClick={() => setDetailProjectId(record.id)}>
-          {v}
-        </Button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, fontSize: 13.5 }}
+            onClick={() => setDetailProjectId(record.id)}>
+            {v}
+          </Button>
+          {currentProjectId === record.id && (
+            <Tag color="blue" style={{ fontSize: 10, borderRadius: 10 }}>
+              <CheckOutlined /> Đang xem
+            </Tag>
+          )}
+        </div>
       ),
     },
     {
       title: 'Thời gian',
       render: (_: any, r: PortalProject) => (
         <span style={{ fontSize: 12 }}>
-          {dayjs(r.startDate).format('DD/MM/YYYY')} - {dayjs(r.endDate).format('DD/MM/YYYY')}
+          {dayjs(r.startDate).format('DD/MM/YYYY')} — {dayjs(r.endDate).format('DD/MM/YYYY')}
         </span>
       ),
     },
     {
-      title: 'Tiến độ hoàn thành',
+      title: 'Tiến độ',
       dataIndex: 'progress',
-      width: 220,
+      width: 200,
       render: (v: number) => (
         <Progress percent={v} size="small" status={v === 100 ? 'success' : 'active'} />
       ),
@@ -108,7 +124,7 @@ export default function PortalProjectListPage() {
     {
       title: 'Trạng thái',
       dataIndex: 'status',
-      width: 140,
+      width: 150,
       render: (v: string) => {
         const def = STATUS_DEFS[v]
         return <Tag icon={def?.icon} color={def?.color}>{def?.label ?? v}</Tag>
@@ -117,12 +133,25 @@ export default function PortalProjectListPage() {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 100,
+      width: 220,
       align: 'right' as const,
       render: (_: any, record: PortalProject) => (
-        <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => setDetailProjectId(record.id)}>
-          Xem chi tiết
-        </Button>
+        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+          <Button size="small" icon={<EyeOutlined />}
+            onClick={() => setDetailProjectId(record.id)}>
+            Chi tiết
+          </Button>
+          <Tooltip title="Lọc toàn bộ báo cáo SEO, Lead theo dự án này">
+            <Button
+              size="small"
+              type={currentProjectId === record.id ? 'primary' : 'default'}
+              icon={currentProjectId === record.id ? <CheckOutlined /> : <SearchOutlined />}
+              onClick={() => handleSelectProject(record.id)}
+            >
+              {currentProjectId === record.id ? 'Đang xem' : 'Xem báo cáo'}
+            </Button>
+          </Tooltip>
+        </div>
       ),
     },
   ]
@@ -141,6 +170,9 @@ export default function PortalProjectListPage() {
           dataSource={projects ?? []}
           loading={isLoading}
           rowKey="id"
+          rowClassName={(r: PortalProject) =>
+            currentProjectId === r.id ? 'ant-table-row-selected' : ''
+          }
           pagination={{ showSizeChanger: true, showTotal: total => `Tổng số: ${total} dự án` }}
           scroll={{ x: 800 }}
         />

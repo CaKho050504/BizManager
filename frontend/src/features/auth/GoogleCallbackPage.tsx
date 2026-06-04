@@ -55,7 +55,11 @@ export default function GoogleCallbackPage() {
       setAuth(user, accessToken, refreshToken)
       localStorage.setItem('accessToken', accessToken)
       localStorage.setItem('refreshToken', refreshToken)
-      navigate('/', { replace: true })
+      if (user?.customerId) {
+        navigate('/portal/dashboard', { replace: true })
+      } else {
+        navigate('/dashboard', { replace: true })
+      }
     } catch {
       message.error('Không đọc được dữ liệu đăng nhập Google')
       navigate('/login', { replace: true })

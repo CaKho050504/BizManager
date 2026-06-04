@@ -310,3 +310,37 @@ public class TBizNotificationRead
     [Column("NotifKey")] public string NotifKey { get; set; } = string.Empty;
     [Column("ReadAt")] public DateTime? ReadAt { get; set; }
 }
+
+// ── TDataForSEO_Keyword_RankHistory ──────────────────────────────────────────
+[Table("TDataForSEO_Keyword_RankHistory")]
+public class TDataForSeoKeywordRankHistory
+{
+    [Key]
+    [Column("ID")]
+    public int ID { get; set; }
+
+    [Column("ExternalID")]
+    public int ExternalID { get; set; }
+
+    [Column("SEO_ID")]
+    public int? SEO_ID { get; set; }
+
+    [Column("Rank")]
+    public int? Rank { get; set; }
+
+    [Column("BestUrl")]
+    public string? BestUrl { get; set; }
+
+    [Column("Source")]
+    public string? Source { get; set; }
+
+    [Column("ChangedAt")]
+    public DateTime? ChangedAt { get; set; }
+
+    [Column("ChangedBy")]
+    public int? ChangedBy { get; set; }
+
+    [Column("TaskId")]
+    public string? TaskId { get; set; }
+}
+

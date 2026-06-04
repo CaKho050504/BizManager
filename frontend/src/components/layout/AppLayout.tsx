@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import {
   Layout, Menu, Avatar, Dropdown, Badge,
   Typography, Space, theme, Grid, Drawer,
-  Popover, Button, Empty, Tooltip,
+  Popover, Button, Empty, Tooltip, Select,
 } from 'antd'
 import {
   DashboardOutlined, TeamOutlined, GlobalOutlined, BarChartOutlined,
@@ -17,6 +17,7 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/axios'
+import { useProjectStore } from '../../store/projectStore'
 import { brand } from '../../config/brand'
 import CommandPalette from '../common/CommandPalette'
 import OnboardingTour, { useOnboardingTour } from '../common/OnboardingTour'
@@ -66,9 +67,11 @@ const TOP_MODULES: TopModule[] = [
 ]
 
 const PORTAL_TOP_MODULES: TopModule[] = [
-  { key: '/portal/tickets',    icon: <CustomerServiceOutlined />, label: 'Hỗ trợ' },
+  { key: '/portal/dashboard',  icon: <DashboardOutlined />,       label: 'Tổng quan' },
+  { key: '/portal/projects',   icon: <ProjectOutlined />,         label: 'Danh sách dự án' },
   { key: 'portal-seo',         icon: <SearchOutlined />,          label: 'SEO', defaultPath: '/portal/seo/keywords' },
-  { key: '/portal/lead',       icon: <BarChartOutlined />,        label: 'Traffic' },
+  { key: '/portal/lead',       icon: <BarChartOutlined />,        label: 'Lead' },
+  { key: '/portal/tickets',    icon: <CustomerServiceOutlined />, label: 'Hỗ trợ' },
 ]
 
 const SUB_MENUS: Record<string, SubItem[]> = {
@@ -100,11 +103,12 @@ const SUB_MENUS: Record<string, SubItem[]> = {
 
 function getActiveModule(pathname: string, isPortal: boolean): string {
   if (isPortal) {
-    if (pathname.startsWith('/portal/projects')) return '/portal/projects'
-    if (pathname.startsWith('/portal/tickets'))  return '/portal/tickets'
+    if (pathname.startsWith('/portal/dashboard')) return '/portal/dashboard'
+    if (pathname.startsWith('/portal/projects'))  return '/portal/projects'
+    if (pathname.startsWith('/portal/tickets'))   return '/portal/tickets'
     if (pathname.startsWith('/portal/seo'))       return 'portal-seo'
     if (pathname.startsWith('/portal/lead'))      return '/portal/lead'
-    return 'portal-seo'
+    return '/portal/dashboard'
   }
   if (pathname.startsWith('/seo'))        return 'seo'
   if (pathname.startsWith('/customers'))  return 'crm'
@@ -173,10 +177,26 @@ export default function AppLayout() {
   const isPortal = !!user?.customerId
   const topModules = isPortal ? PORTAL_TOP_MODULES : TOP_MODULES
 
+  const { projects, currentProjectId, setProjects, switchProject } = useProjectStore()
+
+  // Load danh sách dự án cho portal users
+  useQuery({
+    queryKey: ['portal-projects-switcher'],
+    queryFn: () => api.get('/portal/projects').then(r => {
+      const list = (r.data as any[]).map((p: any) => ({
+        id: p.id, name: p.name, domain: p.domain, status: p.status,
+      }))
+      setProjects(list)
+      return list
+    }),
+    enabled: isPortal,
+    staleTime: 120_000,
+  })
+
   const activeModule  = getActiveModule(pathname, isPortal)
   const subMenu       = SUB_MENUS[activeModule] ?? []
-  const hasSidebar    = subMenu.length > 0 && !isMobile
-  const SIDEBAR_W     = 200
+  const hasSidebar    = (isPortal || subMenu.length > 0) && !isMobile
+  const SIDEBAR_W     = isPortal ? 220 : 200
   const HEADER_H      = isMobile ? 56 : 72
 
   const handleLogout = () => {
@@ -408,7 +428,7 @@ export default function AppLayout() {
         {/* Logo */}
         <div
           className="app-shell-logo"
-          onClick={() => navigate('/dashboard')}
+          onClick={() => navigate(isPortal ? '/portal/dashboard' : '/dashboard')}
           role="button"
           aria-label="Về Dashboard"
           style={{
@@ -444,7 +464,7 @@ export default function AppLayout() {
         </div>
 
         {/* Desktop/Tablet: Horizontal menu */}
-        {!isMobile && (
+        {!isMobile && !isPortal && (
           <Menu
             className="app-shell-menu"
             theme="dark"
@@ -463,8 +483,8 @@ export default function AppLayout() {
           />
         )}
 
-        {/* Spacer on mobile */}
-        {isMobile && <div style={{ flex: 1 }} />}
+        {/* Spacer on mobile, or on desktop for Portal since horizontal menu is hidden */}
+        {(isMobile || isPortal) && <div style={{ flex: 1 }} />}
 
         {/* Right: dark mode + bell + avatar */}
         <Space size={isMobile ? 8 : 16} style={{ flexShrink: 0, marginLeft: isMobile ? 0 : 18 }}>
@@ -592,6 +612,22 @@ export default function AppLayout() {
         styles={{ header: { background: '#001b31', color: '#fff' }, body: { padding: 0, background: '#001b31' }, wrapper: { width: 240 } }}
         title={<span style={{ color: '#fff', fontWeight: 700 }}>{brand.logoAlt}</span>}
       >
+        {/* Project Switcher trong mobile drawer */}
+        {isPortal && projects.length > 0 && (
+          <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', marginBottom: 6, letterSpacing: 0.5 }}>
+              DỰ ÁN
+            </div>
+            <Select
+              value={currentProjectId}
+              placeholder="Chọn dự án"
+              onChange={(v) => { switchProject(v); setMobileMenuOpen(false) }}
+              style={{ width: '100%' }}
+              options={projects.map(p => ({ value: p.id, label: `Dự án: ${p.name}` }))}
+              variant="filled"
+            />
+          </div>
+        )}
         <Menu
           theme="dark"
           mode="inline"
@@ -606,10 +642,10 @@ export default function AppLayout() {
       {/* ── Body (below header) ───────────────────────────────────────────── */}
       <Layout style={{ marginTop: HEADER_H }}>
 
-        {/* Left secondary sidebar (desktop/tablet only, when module has sub-items) */}
+        {/* Left secondary sidebar (desktop/tablet only, when module has sub-items or is Portal) */}
         {hasSidebar && (
           <Sider
-            theme="light"
+            theme={isDark ? "dark" : "light"}
             width={SIDEBAR_W}
             style={{
               position: 'fixed',
@@ -618,26 +654,90 @@ export default function AppLayout() {
               bottom: 0,
               zIndex: 100,
               borderRight: `1px solid ${token.colorBorderSecondary}`,
-              background: token.colorBgContainer,
+              background: isDark ? '#111827' : '#ffffff',
               overflow: 'auto',
             }}
           >
-            <div style={{
-              padding: '16px 20px 8px',
-              fontSize: 11, fontWeight: 700,
-              letterSpacing: 1,
-              color: token.colorTextTertiary,
-              textTransform: 'uppercase',
-            }}>
-              {topModules.find(m => m.key === activeModule)?.label}
+            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              {/* Nếu là Portal, hiển thị bộ chọn dự án ở đầu Sidebar */}
+              {isPortal && projects.length > 0 && (
+                <div style={{
+                  padding: '16px 12px',
+                  borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}>
+                  <span style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    letterSpacing: 0.5,
+                    color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.45)',
+                    textTransform: 'uppercase',
+                    paddingLeft: 4,
+                  }}>
+                    Dự án đang xem
+                  </span>
+                  <Select
+                    value={currentProjectId}
+                    placeholder="Chọn dự án"
+                    onChange={(v) => switchProject(v)}
+                    style={{ width: '100%' }}
+                    options={projects.map(p => ({
+                      value: p.id,
+                      label: p.name,
+                    }))}
+                    popupClassName="portal-project-select-popup"
+                    variant="filled"
+                    styles={{ popup: { root: { minWidth: 260 } } }}
+                  />
+                </div>
+              )}
+
+              {isPortal ? (
+                // Menu dọc cho Portal
+                <Menu
+                  theme={isDark ? "dark" : "light"}
+                  mode="inline"
+                  selectedKeys={[pathname]}
+                  items={[
+                    { key: '/portal/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
+                    { key: '/portal/projects', icon: <ProjectOutlined />, label: 'Danh sách dự án' },
+                    { key: '/portal/seo/keywords', icon: <SearchOutlined />, label: 'SEO Từ khóa' },
+                    { key: '/portal/seo/articles', icon: <FileTextOutlined />, label: 'SEO Bài viết' },
+                    { key: '/portal/lead', icon: <BarChartOutlined />, label: 'Lead / Lượt truy cập' },
+                    { key: '/portal/tickets', icon: <CustomerServiceOutlined />, label: 'Yêu cầu hỗ trợ' },
+                  ]}
+                  onClick={({ key }) => navigate(key)}
+                  style={{ borderRight: 0, marginTop: 8 }}
+                />
+              ) : (
+                // Menu phụ cho Admin như cũ
+                <>
+                  <div style={{
+                    padding: '16px 20px 8px',
+                    fontSize: 11, fontWeight: 700,
+                    letterSpacing: 1,
+                    color: token.colorTextTertiary,
+                    textTransform: 'uppercase',
+                  }}>
+                    {topModules.find(m => m.key === activeModule)?.label}
+                  </div>
+                  <Menu
+                    theme="light"
+                    mode="inline"
+                    selectedKeys={[pathname]}
+                    items={subMenu.map(s => ({
+                      key: s.key,
+                      icon: s.icon,
+                      label: s.label,
+                    }))}
+                    onClick={({ key }) => navigate(key)}
+                    style={{ borderRight: 0 }}
+                  />
+                </>
+              )}
             </div>
-            <Menu
-              mode="inline"
-              selectedKeys={[pathname]}
-              items={subMenu.map(s => ({ key: s.key, icon: s.icon, label: s.label }))}
-              onClick={({ key }) => navigate(key)}
-              style={{ borderRight: 0 }}
-            />
           </Sider>
         )}
 

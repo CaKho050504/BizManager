@@ -4,7 +4,7 @@ import {
   Skeleton, Space, Statistic, Table, Typography,
 } from 'antd'
 import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList,
 } from 'recharts'
 import {
   CalendarOutlined, EyeOutlined, FireOutlined,
@@ -168,21 +168,22 @@ export default function PortalLeadPage() {
                 description="Chưa có dữ liệu traffic trong kỳ này"
                 style={{ padding: '32px 0' }} />
             ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <AreaChart data={lineData} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="portalLeadGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%"  stopColor="#0ea5e9" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#0ea5e9" stopOpacity={0}   />
-                    </linearGradient>
-                  </defs>
+              <ResponsiveContainer width="100%" height={240}>
+                <LineChart data={lineData} margin={{ top: 16, right: 16, left: 0, bottom: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                  <XAxis dataKey="date"
+                    tickFormatter={(v: string) => dayjs(v).isValid() ? dayjs(v).format('DD/MM') : v}
+                    tick={{ fontSize: 11, fill: '#94a3b8' }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                  <Tooltip formatter={(v: unknown) => [(v as number).toLocaleString('vi-VN') + ' lượt', 'Truy cập']} />
-                  <Area type="monotone" dataKey="count"
-                    stroke="#0ea5e9" fill="url(#portalLeadGrad)" strokeWidth={2} dot={false} />
-                </AreaChart>
+                  <Tooltip
+                    formatter={(v: unknown) => [(v as number).toLocaleString('vi-VN') + ' lượt', 'Truy cập']}
+                    labelFormatter={(l: any) => dayjs(String(l)).isValid() ? dayjs(String(l)).format('DD/MM/YYYY') : String(l)}
+                  />
+                  <Line type="monotone" dataKey="count"
+                    stroke="#0ea5e9" strokeWidth={2} activeDot={{ r: 5 }} dot={{ r: 3, strokeWidth: 2 }}>
+                    <LabelList dataKey="count" position="top" offset={10} style={{ fontSize: 10, fill: '#0ea5e9', fontWeight: 600 }} />
+                  </Line>
+                </LineChart>
               </ResponsiveContainer>
             )}
           </Card>

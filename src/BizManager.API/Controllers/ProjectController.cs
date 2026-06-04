@@ -193,13 +193,7 @@ public class ProjectController(LegacyDbContext legacy) : ControllerBase
         return NoContent();
     }
 
-    [HttpGet("/api/portal/projects")]
-    public IActionResult GetPortalList()
-        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "Portal customer auth không còn được hỗ trợ." });
 
-    [HttpGet("/api/portal/projects/{id:int}")]
-    public IActionResult GetPortalById(int id)
-        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "Portal customer auth không còn được hỗ trợ." });
 }
 
 public record ProjectTaskUpsertDto(string Title, string? Description, string? Status, DateTime? DueDate, bool? VisibleToCustomer);
