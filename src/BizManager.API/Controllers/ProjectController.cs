@@ -74,20 +74,15 @@ public class ProjectController(LegacyDbContext legacy) : ControllerBase
             .Take(pageSize)
             .ToListAsync();
 
-        // Batch-load customer names (TProject.CustomerID=int, TCustomer.CustomerID=long → cast to long)
-        var customerIds = rows.Where(p => p.CustomerID.HasValue)
-            .Select(p => (long)p.CustomerID!.Value).Distinct().ToList();
-        var customerMap = await legacy.TCustomers.AsNoTracking()
-            .Where(c => customerIds.Contains(c.CustomerID))
-            .Select(c => new { id = c.CustomerID, c.CustomerName })
-            .ToDictionaryAsync(c => c.id, c => c.CustomerName);
+        // TProject.CustomerID (int) no longer maps to TCustomer.Id (Guid) — skip customer name lookup.
+        var customerMap = new Dictionary<long, string?>();
 
         var items = rows.Select(p => new
         {
             id           = p.ProjectID,
             name         = p.Name,
             customerId   = p.CustomerID,
-            customerName = p.CustomerID.HasValue && customerMap.TryGetValue((long)p.CustomerID.Value, out var cn) ? cn : "",
+            customerName = "",
             startDate    = p.StartDate,
             endDate      = p.EndDate,
             domain       = p.Domain,
@@ -107,18 +102,12 @@ public class ProjectController(LegacyDbContext legacy) : ControllerBase
         var p = await legacy.TProjects.AsNoTracking().FirstOrDefaultAsync(x => x.ProjectID == id);
         if (p == null) return NotFound();
 
-        var customer = p.CustomerID.HasValue
-            ? await legacy.TCustomers.AsNoTracking()
-                .Where(c => c.CustomerID == p.CustomerID.Value)
-                .Select(c => new { c.CustomerName })
-                .FirstOrDefaultAsync()
-            : null;
-
+        // TProject.CustomerID (int) no longer maps to TCustomer.Id (Guid) — skip customer name lookup.
         return Ok(new
         {
             id = p.ProjectID,
             name = p.Name,
-            customerName = customer?.CustomerName ?? "",
+            customerName = "",
             customerId = p.CustomerID,
             startDate = p.StartDate ?? DateTime.UtcNow,
             endDate = p.EndDate ?? DateTime.UtcNow.AddMonths(1),
@@ -204,60 +193,7 @@ public class ProjectController(LegacyDbContext legacy) : ControllerBase
         return NoContent();
     }
 
-    [HttpGet("/api/portal/projects")]
-    public async Task<IActionResult> GetPortalList()
-    {
-        var customer = await GetPortalCustomer();
-        if (customer == null) return Forbid();
 
-        var items = await legacy.TProjects.AsNoTracking()
-            .Where(p => p.CustomerID == customer.CustomerID)
-            .OrderByDescending(p => p.RegDate)
-            .Select(p => new
-            {
-                Id = p.ProjectID,
-                p.Name,
-                p.StartDate,
-                p.EndDate,
-                Progress = 0,
-                status = MapStatus(p.Status),
-                CreatedAt = p.RegDate
-            })
-            .ToListAsync();
-
-        return Ok(items);
-    }
-
-    [HttpGet("/api/portal/projects/{id:int}")]
-    public async Task<IActionResult> GetPortalById(int id)
-    {
-        var customer = await GetPortalCustomer();
-        if (customer == null) return Forbid();
-
-        var project = await legacy.TProjects.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.ProjectID == id && p.CustomerID == customer.CustomerID);
-        if (project == null) return NotFound();
-
-        return Ok(new
-        {
-            Id = project.ProjectID,
-            project.Name,
-            project.StartDate,
-            project.EndDate,
-            Progress = 0,
-            status = MapStatus(project.Status),
-            CreatedAt = project.RegDate,
-            tasks = Array.Empty<object>()
-        });
-    }
-
-    private Task<TCustomer?> GetPortalCustomer()
-    {
-        var username = User.Identity?.Name;
-        return string.IsNullOrWhiteSpace(username)
-            ? Task.FromResult<TCustomer?>(null)
-            : legacy.TCustomers.AsNoTracking().FirstOrDefaultAsync(c => c.Login_UserName == username);
-    }
 }
 
 public record ProjectTaskUpsertDto(string Title, string? Description, string? Status, DateTime? DueDate, bool? VisibleToCustomer);

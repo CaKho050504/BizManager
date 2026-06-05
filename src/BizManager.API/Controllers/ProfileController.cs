@@ -41,16 +41,15 @@ public class ProfileController(LegacyDbContext legacy) : ControllerBase
             var customer = await legacy.TCustomers.AsNoTracking()
                 .FirstOrDefaultAsync(c => c.CustomerID == customerId);
             if (customer is null) return Unauthorized();
-
             return Ok(new
             {
                 Id = guid,
-                FullName = customer.CustomerName,
+                FullName = customer.ContactName ?? customer.CustomerName,
                 Email = customer.Email,
                 Phone = customer.Phone,
                 AvatarUrl = (string?)null,
                 role = "Customer",
-                isLegacy = true,
+                isLegacy = false,
             });
         }
 
@@ -82,27 +81,7 @@ public class ProfileController(LegacyDbContext legacy) : ControllerBase
 
         var bytes = guid.ToByteArray();
         if (bytes[15] == 0x7f)
-        {
-            var customerId = BitConverter.ToInt64(bytes, 0);
-            var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == customerId);
-            if (customer is null) return NotFound();
-
-            customer.CustomerName = req.FullName.Trim();
-            if (!string.IsNullOrWhiteSpace(req.Phone))
-                customer.Phone = req.Phone.Trim();
-            await legacy.SaveChangesAsync();
-
-            return Ok(new
-            {
-                Id = guid,
-                FullName = customer.CustomerName,
-                Email = customer.Email,
-                Phone = customer.Phone,
-                AvatarUrl = (string?)null,
-                role = "Customer",
-                isLegacy = true,
-            });
-        }
+            return BadRequest(new { message = "Tài khoản khách hàng không hỗ trợ cập nhật profile tại đây." });
 
         var legacyId = BitConverter.ToInt32(bytes, 0);
         var user = await legacy.TUsers.FirstOrDefaultAsync(u => u.ID == legacyId);

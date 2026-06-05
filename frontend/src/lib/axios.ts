@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { useAuthStore } from '../store/authStore'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
@@ -11,6 +12,13 @@ api.interceptors.request.use((config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
+
+function forceLogout() {
+  localStorage.removeItem('accessToken')
+  localStorage.removeItem('refreshToken')
+  useAuthStore.getState().clearAuth()
+  window.location.href = '/login'
+}
 
 api.interceptors.response.use(
   (res) => res,
@@ -29,8 +37,7 @@ api.interceptors.response.use(
         original.headers.Authorization = `Bearer ${data.accessToken}`
         return api(original)
       } catch {
-        localStorage.clear()
-        window.location.href = '/login'
+        forceLogout()
       }
     }
     return Promise.reject(error)

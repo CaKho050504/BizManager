@@ -117,15 +117,9 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
             .Select(p => new { p.ProjectID, p.Name, p.CustomerID })
             .ToListAsync();
 
-        var custIds2 = projects.Where(p => p.CustomerID.HasValue).Select(p => (long)p.CustomerID!.Value).Distinct().ToList();
-        var customers = await legacy.TCustomers.AsNoTracking()
-            .Where(c => custIds2.Contains(c.CustomerID))
-            .Select(c => new { c.CustomerID, c.CustomerName })
-            .ToListAsync();
-
+        // TProject.CustomerID (int) no longer maps to TCustomer.Id (Guid) — skip customer lookup.
         var kwMap   = keywords.ToDictionary(k => k.ID_Keyword);
         var projMap = projects.ToDictionary(p => p.ProjectID);
-        var custMap = customers.ToDictionary(c => c.CustomerID);
 
         // Lấy thêm content để đếm wordCount và check aiGenerated
         var itemIds = rawItems.Select(x => x.ID_BaiViet).ToList();
@@ -145,7 +139,6 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
         {
             kwMap.TryGetValue(a.ID_Keyword ?? -1, out var kw);
             projMap.TryGetValue(kw?.SEO_ID ?? -1, out var proj);
-            custMap.TryGetValue(proj?.CustomerID.HasValue == true ? (long)proj.CustomerID!.Value : -1, out var cust);
             contentMap.TryGetValue(a.ID_BaiViet, out var cnt);
             return new
             {
@@ -161,7 +154,7 @@ public class SeoArticleController(LegacyDbContext legacy, IAiService aiService) 
                 keywordId       = a.ID_Keyword,
                 keywordName     = kw?.Keyword,
                 projectName     = proj?.Name,
-                customerName    = cust?.CustomerName,
+                customerName    = (string?)null,
                 customerId      = proj?.CustomerID,
                 staffId         = a.StaffID,
                 wordCount       = CountWords(cnt?.Content),

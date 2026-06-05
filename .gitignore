@@ -31,6 +31,10 @@ frontend/.env.production
 publish/
 publish-output/
 publish-output-sc/
+artifacts/
+
+# Local agent/tool worktrees
+.claude/
 
 # OS
 .DS_Store

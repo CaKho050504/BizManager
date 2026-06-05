@@ -71,6 +71,7 @@ export default function ProfilePage() {
   const { user, updateUser } = useAuthStore()
   const [activeTab, setActiveTab] = useState<ProfileTab>('info')
   const profileQueryKey = ['profile', user?.id]
+  const isCustomer = user?.role === 'Customer'
 
   const { data: profile } = useQuery({
     queryKey: profileQueryKey,
@@ -113,11 +114,18 @@ export default function ProfilePage() {
   })
 
   useEffect(() => {
-    profileForm.reset({ fullName: profile?.fullName ?? '', phone: profile?.phone ?? '' })
-  }, [profile, profileForm])
+    profileForm.reset({
+      fullName: profile?.fullName ?? '',
+      phone: profile?.phone ?? '',
+      ...( isCustomer ? { email: profile?.email ?? '' } : {} ),
+    } as ProfileForm)
+  }, [profile, profileForm, isCustomer])
 
   const updateProfileMutation = useMutation({
-    mutationFn: (data: ProfileForm) => api.put('/profile', data).then((r) => r.data as ProfileUser),
+    mutationFn: (data: ProfileForm) => isCustomer
+      ? api.put('/portal/profile', { contactName: data.fullName, phone: data.phone ?? '', email: (data as ProfileForm & { email?: string }).email ?? '' })
+           .then((r) => r.data as ProfileUser)
+      : api.put('/profile', data).then((r) => r.data as ProfileUser),
     onSuccess: (updated) => {
       updateUser({ fullName: updated.fullName, phone: updated.phone, avatarUrl: updated.avatarUrl })
       queryClient.setQueryData(profileQueryKey, updated)
@@ -202,7 +210,7 @@ export default function ProfilePage() {
               onClick={({ key }) => setActiveTab(key as ProfileTab)}
               items={[
                 { key: 'info', icon: <UserOutlined />, label: 'Thông tin cá nhân' },
-                { key: 'security', icon: <LockOutlined />, label: 'Bảo mật & Mật khẩu' },
+                ...(!isCustomer ? [{ key: 'security', icon: <LockOutlined />, label: 'Bảo mật & Mật khẩu' }] : []),
               ]}
               style={{ borderInlineEnd: 0 }}
             />
@@ -220,7 +228,7 @@ export default function ProfilePage() {
                       name="fullName"
                       render={({ field, fieldState }) => (
                         <div className="profile-form-item">
-                          <Text strong>Họ và tên</Text>
+                          <Text strong>{isCustomer ? 'Người liên hệ' : 'Họ và tên'}</Text>
                           <Input {...field} size="large" status={fieldState.error ? 'error' : ''} />
                           {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
                         </div>
@@ -231,12 +239,28 @@ export default function ProfilePage() {
                   <Col xs={24} md={12}>
                     <div className="profile-form-item">
                       <Text strong>Email</Text>
-                      <Input
-                        value={profile?.email ?? ''}
-                        size="large"
-                        disabled
-                        placeholder={profile?.isLegacy ? 'Tài khoản nội bộ không có email' : 'Chưa cập nhật'}
-                      />
+                      {isCustomer ? (
+                        <Controller
+                          control={profileForm.control}
+                          name={'email' as keyof ProfileForm}
+                          defaultValue={profile?.email ?? ''}
+                          render={({ field }) => (
+                            <Input
+                              {...field}
+                              value={(field.value as string) ?? ''}
+                              size="large"
+                              placeholder="Nhập email liên hệ"
+                            />
+                          )}
+                        />
+                      ) : (
+                        <Input
+                          value={profile?.email ?? ''}
+                          size="large"
+                          disabled
+                          placeholder={profile?.isLegacy ? 'Tài khoản nội bộ không có email' : 'Chưa cập nhật'}
+                        />
+                      )}
                     </div>
                   </Col>
 

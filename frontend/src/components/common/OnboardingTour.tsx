@@ -20,7 +20,7 @@ function buildSteps(): TourProps['steps'] {
       title: (
         <Space>
           <RocketOutlined style={{ color: '#1677ff' }} />
-          <span>Chào mừng bạn đến với BizManager!</span>
+          <span>Chào mừng bạn đến với XCare!</span>
         </Space>
       ),
       description: (
@@ -164,7 +164,7 @@ function buildSteps(): TourProps['steps'] {
       description: (
         <div>
           <Text>
-            Bạn đã sẵn sàng sử dụng BizManager! Nếu cần xem lại hướng dẫn này,
+            Bạn đã sẵn sàng sử dụng XCare! Nếu cần xem lại hướng dẫn này,
             hãy vào <Text strong>Trang cá nhân → Xem lại hướng dẫn</Text>.
           </Text>
           <br /><br />

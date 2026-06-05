@@ -31,7 +31,11 @@ export default function LoginPage() {
       setAuth(data.user, data.accessToken, data.refreshToken)
       localStorage.setItem('accessToken', data.accessToken)
       localStorage.setItem('refreshToken', data.refreshToken)
-      navigate('/')
+      if (data.user?.customerId) {
+        navigate('/portal/dashboard', { replace: true })
+      } else {
+        navigate('/dashboard', { replace: true })
+      }
     },
     onError: () => message.error('Tên đăng nhập hoặc mật khẩu không đúng'),
   })
@@ -44,7 +48,7 @@ export default function LoginPage() {
   return (
     <div className="login-page">
       <div className="login-panel">
-        <h1 className="login-title">BizManager - Đăng nhập</h1>
+        <h1 className="login-title">XCare - Đăng nhập</h1>
         <img className="login-logo" src={brand.logoSrc} alt={brand.logoAlt} />
 
         <Form layout="vertical" onFinish={(values: LoginForm) => mutate(values)}>

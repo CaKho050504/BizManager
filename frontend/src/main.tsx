@@ -17,7 +17,7 @@ const queryClient = new QueryClient({
 })
 
 function ThemeApp() {
-  const { isDark, primaryColor } = useThemeStore()
+  const { primaryColor } = useThemeStore()
   return (
     <ConfigProvider
       locale={viVN}

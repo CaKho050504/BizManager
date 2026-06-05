@@ -70,8 +70,16 @@ var allowedOrigins = (builder.Configuration.GetSection("AllowedOrigins").Get<str
     .Distinct(StringComparer.OrdinalIgnoreCase)
     .ToArray();
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
-    p.WithOrigins(allowedOrigins)
-     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+    p.SetIsOriginAllowed(origin =>
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        var host = uri.Host;
+        return allowedOrigins.Any(o => Uri.TryCreate(o, UriKind.Absolute, out var allowed) && allowed.Host.Equals(host, StringComparison.OrdinalIgnoreCase))
+            || host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".ngrok-free.dev", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".ngrok.io", StringComparison.OrdinalIgnoreCase);
+    })
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 builder.Services.AddControllers()
     .AddJsonOptions(opt =>

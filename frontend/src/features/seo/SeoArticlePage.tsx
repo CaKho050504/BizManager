@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  App, Badge, Button, Card, Col, DatePicker, Descriptions, Divider, Drawer, Dropdown,
+  App, Badge, Button, Card, Col, DatePicker, Divider, Drawer, Dropdown,
   Form, Image, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tabs,
   Tag, Tooltip, Typography, Upload,
 } from 'antd'
@@ -10,6 +10,7 @@ import {
   AppstoreOutlined, ClearOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined,
   EyeOutlined, FileTextOutlined, FilterOutlined, PlusCircleOutlined, PlusOutlined,
   RobotOutlined, SearchOutlined, UnorderedListOutlined, UploadOutlined, UserOutlined,
+  CalendarOutlined, CopyOutlined, GlobalOutlined,
 } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -988,127 +989,333 @@ export default function SeoArticlePage() {
       </Modal>
 
       <Drawer
-        title="Chi tiết bài viết"
+        title={
+          <Space>
+            <FileTextOutlined style={{ color: '#1677ff' }} />
+            <Text strong style={{ fontSize: 16 }}>Chi tiết bài viết SEO</Text>
+          </Space>
+        }
         open={!!viewing}
         onClose={() => setViewing(null)}
-        width={900}
+        width={980}
         loading={detailLoading}
+        destroyOnClose
         extra={detail && (
-          <Button icon={<EditOutlined />} onClick={() => openEdit(detail)}>
-            Sửa
+          <Button type="primary" icon={<EditOutlined />} onClick={() => openEdit(detail)}>
+            Sửa bài viết
           </Button>
         )}
       >
         {detail && (
-          <Space direction="vertical" size={18} style={{ width: '100%' }}>
-            <div>
-              <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>{detail.title}</Title>
-              <Space wrap>
-                <Tag color={typeof detail.status === 'string' ? (statusColor[detail.status as ArticleStatus] ?? 'default') : 'default'}>
-                  {detail.statusLabel ?? (typeof detail.status === 'string' ? statusLabel[detail.status as ArticleStatus] ?? detail.status : String(detail.status))}
-                </Tag>
-                {detail.aiGenerated && <Tag color="purple">AI</Tag>}
-                {(detail.wordCount ?? 0) > 0 && <Tag>{detail.wordCount} từ</Tag>}
+          <Row gutter={[24, 24]}>
+            {/* Cột trái: Nội dung chính */}
+            <Col xs={24} lg={16}>
+              <Space direction="vertical" size={20} style={{ width: '100%' }}>
+                {/* Tiêu đề & Status */}
+                <div>
+                  <Title level={4} style={{ marginTop: 0, marginBottom: 8, color: '#0f172a', lineHeight: 1.4 }}>{detail.title}</Title>
+                  <Space wrap>
+                    <Tag color={typeof detail.status === 'string' ? (statusColor[detail.status as ArticleStatus] ?? 'default') : 'default'} style={{ borderRadius: 12 }}>
+                      {detail.statusLabel ?? (typeof detail.status === 'string' ? statusLabel[detail.status as ArticleStatus] ?? detail.status : String(detail.status))}
+                    </Tag>
+                    {detail.aiGenerated && <Tag color="purple" style={{ borderRadius: 12 }}>AI Tạo</Tag>}
+                    {(detail.wordCount ?? 0) > 0 && <Tag style={{ borderRadius: 12 }}>{detail.wordCount} từ</Tag>}
+                    {detail.viewCount != null && <Tag color="cyan" style={{ borderRadius: 12 }}>{detail.viewCount} lượt xem</Tag>}
+                  </Space>
+                </div>
+
+                {/* Banner ảnh/video */}
+                {detail.featuredImageUrl && (
+                  <div style={{ borderRadius: 12, overflow: 'hidden', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                    {isVideoUrl(detail.featuredImageUrl) ? (
+                      <video
+                        src={resolveMediaUrl(detail.featuredImageUrl)}
+                        controls
+                        style={{ width: '100%', maxHeight: 340, borderRadius: 12, background: '#000', display: 'block' }}
+                      />
+                    ) : (
+                      <Image
+                        src={resolveMediaUrl(detail.featuredImageUrl)}
+                        alt={detail.title}
+                        width="100%"
+                        style={{ maxHeight: 340, objectFit: 'cover', borderRadius: 12, display: 'block' }}
+                        fallback="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='320'><rect width='100%25' height='100%25' fill='%23f5f5f5'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23999' font-family='Arial' font-size='20'>Không tải được ảnh đại diện</text></svg>"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Giả lập Google Preview */}
+                <div>
+                  <span style={{ fontSize: 12, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600, display: 'block', marginBottom: 8 }}>
+                    Xem trước hiển thị trên Google Search
+                  </span>
+                  <div style={{
+                    background: '#ffffff',
+                    border: '1px solid #dadce0',
+                    borderRadius: 8,
+                    padding: '16px 20px',
+                    boxShadow: '0 1px 6px rgba(32,33,36,0.06)',
+                    fontFamily: 'arial, sans-serif'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <div style={{ 
+                        width: 26, 
+                        height: 26, 
+                        borderRadius: '50%', 
+                        background: '#f1f3f4', 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'center',
+                        fontSize: 12
+                      }}>
+                        🌐
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ fontSize: 12, color: '#202124', lineHeight: '16px' }}>Trang web của bạn</span>
+                        <span style={{ fontSize: 11, color: '#5f6368', lineHeight: '16px', wordBreak: 'break-all' }}>
+                          {detail.url || 'https://domain.com/bai-viet-seo'}
+                        </span>
+                      </div>
+                    </div>
+                    <div style={{ margin: '4px 0' }}>
+                      {detail.url ? (
+                        <a 
+                          href={detail.url} 
+                          target="_blank" 
+                          rel="noreferrer" 
+                          style={{ 
+                            fontSize: 19, 
+                            color: '#1a0dab', 
+                            textDecoration: 'none', 
+                            lineHeight: '24px', 
+                            fontWeight: 400 
+                          }}
+                          onMouseEnter={e => e.currentTarget.style.textDecoration = 'underline'}
+                          onMouseLeave={e => e.currentTarget.style.textDecoration = 'none'}
+                        >
+                          {detail.metaTitle || detail.title || 'Chưa thiết lập Meta Title'}
+                        </a>
+                      ) : (
+                        <span style={{ fontSize: 19, color: '#1a0dab', lineHeight: '24px' }}>
+                          {detail.metaTitle || detail.title || 'Chưa thiết lập Meta Title'}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 14, color: '#4d5156', lineHeight: '20px', wordBreak: 'break-word', marginTop: 4 }}>
+                      {detail.metaDescription || 'Chưa thiết lập Meta Description. Google sẽ tự động trích xuất nội dung từ bài viết của bạn để hiển thị.'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Trình đọc nội dung chi tiết */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: 12, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
+                      Nội dung chi tiết bài viết
+                    </span>
+                    <Space>
+                      {detail.url && (
+                        <Button 
+                          type="link" 
+                          size="small" 
+                          icon={<GlobalOutlined />} 
+                          href={detail.url} 
+                          target="_blank" 
+                          rel="noreferrer"
+                          style={{ fontSize: 12 }}
+                        >
+                          Xem thực tế
+                        </Button>
+                      )}
+                      <Button 
+                        size="small" 
+                        icon={<CopyOutlined />} 
+                        onClick={() => {
+                          const rawText = detail.content ? detail.content.replace(/<[^>]*>/g, '') : '';
+                          navigator.clipboard.writeText(rawText);
+                          message.success('Đã sao chép nội dung bài viết (văn bản thuần)')
+                        }}
+                        style={{ fontSize: 12 }}
+                      >
+                        Sao chép nội dung
+                      </Button>
+                    </Space>
+                  </div>
+
+                  <style dangerouslySetInnerHTML={{ __html: `
+                    .seo-article-content {
+                      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+                    }
+                    .seo-article-content img {
+                      max-width: 100%;
+                      height: auto;
+                      border-radius: 8px;
+                      margin: 16px auto;
+                      display: block;
+                      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+                    }
+                    .seo-article-content p {
+                      margin-bottom: 1.5em;
+                      line-height: 1.8;
+                    }
+                    .seo-article-content ul, .seo-article-content ol {
+                      margin-bottom: 1.5em;
+                      padding-left: 24px;
+                    }
+                    .seo-article-content li {
+                      margin-bottom: 0.6em;
+                      line-height: 1.8;
+                    }
+                    .seo-article-content h2, .seo-article-content h3 {
+                      margin-top: 1.8em;
+                      margin-bottom: 0.8em;
+                      color: #0f172a;
+                      font-weight: 700;
+                    }
+                    .seo-article-content h2 {
+                      font-size: 18px;
+                    }
+                    .seo-article-content h3 {
+                      font-size: 16px;
+                    }
+                  `}} />
+
+                  {detail.content ? (
+                    <div 
+                      className="seo-article-content"
+                      dangerouslySetInnerHTML={{ __html: detail.content }}
+                      style={{
+                        lineHeight: 1.8,
+                        padding: '24px',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 12,
+                        background: '#ffffff', 
+                        color: '#334155', 
+                        fontSize: '14.5px',
+                        maxHeight: '450px',
+                        overflowY: 'auto',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
+                      }}
+                    />
+                  ) : (
+                    <div style={{ 
+                      padding: '40px 0', 
+                      textAlign: 'center', 
+                      background: '#f8fafc', 
+                      borderRadius: 12, 
+                      border: '1px dashed #e2e8f0' 
+                    }}>
+                      <Text type="secondary" italic>Bài viết này chưa có nội dung.</Text>
+                    </div>
+                  )}
+                </div>
+
+                {/* Ghi chú duyệt */}
+                {detail.reviewNote && (
+                  <div style={{ background: '#fffbe6', border: '1px solid #ffe58f', borderRadius: 8, padding: '12px 16px' }}>
+                    <span style={{ fontSize: 12, color: '#d46b08', fontWeight: 600, display: 'block', marginBottom: 4 }}>Ghi chú duyệt</span>
+                    <Paragraph style={{ margin: 0, color: '#595959', fontSize: 13 }}>{detail.reviewNote}</Paragraph>
+                  </div>
+                )}
+
+                {detail.aiPrompt && (
+                  <div style={{ background: '#f9f0ff', border: '1px solid #d3adf7', borderRadius: 8, padding: '12px 16px' }}>
+                    <span style={{ fontSize: 12, color: '#722ed1', fontWeight: 600, display: 'block', marginBottom: 4 }}>Prompt AI đã dùng</span>
+                    <Paragraph style={{ margin: 0, color: '#595959', fontSize: 12, fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                      {detail.aiPrompt}
+                    </Paragraph>
+                  </div>
+                )}
               </Space>
-            </div>
+            </Col>
 
-            {detail.featuredImageUrl && (
-              isVideoUrl(detail.featuredImageUrl) ? (
-                <video
-                  src={resolveMediaUrl(detail.featuredImageUrl)}
-                  controls
-                  style={{ width: '100%', maxHeight: 360, borderRadius: 8, background: '#000' }}
-                />
-              ) : (
-                <Image
-                  src={resolveMediaUrl(detail.featuredImageUrl)}
-                  alt={detail.title}
-                  width="100%"
-                  style={{ maxHeight: 360, objectFit: 'cover', borderRadius: 8 }}
-                  fallback="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='320'><rect width='100%25' height='100%25' fill='%23f5f5f5'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23999' font-family='Arial' font-size='20'>Không tải được ảnh</text></svg>"
-                />
-              )
-            )}
+            {/* Cột phải: Sidebar Metadata */}
+            <Col xs={24} lg={8}>
+              <Card 
+                size="small" 
+                title={<span style={{ fontWeight: 700, fontSize: 13, color: '#475569' }}>Thông tin kỹ thuật</span>}
+                style={{ borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}
+                styles={{ body: { padding: '12px 16px' } }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div>
+                    <span style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Từ khóa mục tiêu</span>
+                    {detail.keyword?.keyword ? (
+                      <Tag color="blue" style={{ fontSize: 12, borderRadius: 6, padding: '2px 8px', whiteSpace: 'normal', height: 'auto', wordBreak: 'break-word', display: 'inline-block', maxWidth: '100%' }}>
+                        {detail.keyword.keyword}
+                      </Tag>
+                    ) : (
+                      <Text type="secondary">—</Text>
+                    )}
+                  </div>
 
-            <Descriptions bordered size="small" column={2}>
-              <Descriptions.Item label="Từ khóa">
-                {detail.keyword?.keyword ? <Tag color="blue">{detail.keyword.keyword}</Tag> : '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Nhóm">
-                {detail.category?.name ?? '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Slug" span={2}>
-                <Text copyable>{detail.slug ?? '-'}</Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="Meta keywords" span={2}>
-                {detail.metaKeywords ?? '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Ngày tạo">
-                {formatDate(detail.createdAt)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Người tạo">
-                {detail.createdBy || '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Ngày sửa">
-                {formatDate(detail.modifiedAt)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Người sửa">
-                {detail.modifiedBy || '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Ngày xuất bản">
-                {formatDate(detail.publishedAt)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Lượt xem">
-                {detail.viewCount ?? 0}
-              </Descriptions.Item>
-            </Descriptions>
+                  <div>
+                    <span style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Nhóm/Chuyên mục</span>
+                    <Text strong style={{ fontSize: 13, color: '#334155' }}>{detail.category?.name || '—'}</Text>
+                  </div>
 
-            {detail.metaDescription && (
-              <div>
-                <Text strong>Meta description</Text>
-                <Paragraph style={{ marginTop: 6, marginBottom: 0 }}>
-                  {detail.metaDescription}
-                </Paragraph>
-              </div>
-            )}
+                  <div>
+                    <span style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Slug bài viết</span>
+                    {detail.slug ? (
+                      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <Text style={{ fontSize: 12, color: '#334155', background: '#f1f5f9', padding: '2px 6px', borderRadius: 4, wordBreak: 'break-all' }}>
+                          {detail.slug}
+                        </Text>
+                        <Button 
+                          type="text" 
+                          size="small" 
+                          icon={<CopyOutlined style={{ fontSize: 11 }} />} 
+                          onClick={() => {
+                            navigator.clipboard.writeText(detail.slug || '')
+                            message.success('Đã sao chép slug')
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <Text type="secondary">—</Text>
+                    )}
+                  </div>
 
-            {detail.reviewNote && (
-              <div>
-                <Text strong>Ghi chú duyệt</Text>
-                <Paragraph style={{ marginTop: 6, marginBottom: 0 }}>
-                  {detail.reviewNote}
-                </Paragraph>
-              </div>
-            )}
+                  <div>
+                    <span style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 }}>Meta Keywords</span>
+                    <Text style={{ fontSize: 12, color: '#334155' }}>{detail.metaKeywords || '—'}</Text>
+                  </div>
 
-            {detail.aiPrompt && (
-              <div>
-                <Text strong>Prompt AI</Text>
-                <Paragraph style={{ marginTop: 6, marginBottom: 0, whiteSpace: 'pre-wrap' }}>
-                  {detail.aiPrompt}
-                </Paragraph>
-              </div>
-            )}
+                  <Divider style={{ margin: '8px 0' }} />
 
-            <Divider plain>Nội dung</Divider>
-            <Space wrap>
-              <Button onClick={() => navigator.clipboard.writeText(detail.content ?? '')}>
-                Sao chép nội dung
-              </Button>
-            </Space>
-            <div
-              style={{
-                whiteSpace: 'pre-wrap',
-                lineHeight: 1.75,
-                padding: 16,
-                border: '1px solid #f0f0f0',
-                borderRadius: 8,
-                background: '#fff',
-              }}
-            >
-              {detail.content}
-            </div>
-          </Space>
+                  {/* Thông tin biên tập */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div>
+                      <span style={{ fontSize: 11, color: '#64748b', display: 'block' }}>Ngày tạo</span>
+                      <Space size={4} style={{ color: '#475569', fontSize: 12, marginTop: 2 }}>
+                        <CalendarOutlined style={{ fontSize: 11 }} />
+                        <span>{formatDate(detail.createdAt)} {detail.createdBy && `by ${detail.createdBy}`}</span>
+                      </Space>
+                    </div>
+
+                    {detail.modifiedAt && (
+                      <div>
+                        <span style={{ fontSize: 11, color: '#64748b', display: 'block' }}>Cập nhật lần cuối</span>
+                        <Space size={4} style={{ color: '#475569', fontSize: 12, marginTop: 2 }}>
+                          <CalendarOutlined style={{ fontSize: 11 }} />
+                          <span>{formatDate(detail.modifiedAt)} {detail.modifiedBy && `by ${detail.modifiedBy}`}</span>
+                        </Space>
+                      </div>
+                    )}
+
+                    <div>
+                      <span style={{ fontSize: 11, color: '#64748b', display: 'block' }}>Ngày xuất bản</span>
+                      <Space size={4} style={{ color: '#475569', fontSize: 12, marginTop: 2 }}>
+                        <CalendarOutlined style={{ fontSize: 11 }} />
+                        <span>{detail.publishedAt ? formatDate(detail.publishedAt) : <Text type="secondary" italic>Chưa xuất bản</Text>}</span>
+                      </Space>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            </Col>
+          </Row>
         )}
       </Drawer>
     </>

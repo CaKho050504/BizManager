@@ -35,6 +35,7 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
     // ── GET: Từ khóa SEO của khách hàng ─────────────────────────────────────
     [HttpGet("/api/portal/seo/keywords")]
     public async Task<IActionResult> GetKeywords(
+        [FromQuery] int?    projectId,
         [FromQuery] string? search,
         [FromQuery] string? status,
         [FromQuery] string? group,
@@ -49,10 +50,15 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         if (!TryGetCustomerId(out var customerId))
             return Forbid();
 
-        var projectIds = await legacy.TProjects.AsNoTracking()
-            .Where(p => p.CustomerID == (int)customerId)
-            .Select(p => p.ProjectID)
-            .ToListAsync();
+        var projectIdsQuery = legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId);
+
+        if (projectId.HasValue)
+        {
+            projectIdsQuery = projectIdsQuery.Where(p => p.ProjectID == projectId.Value);
+        }
+
+        var projectIds = await projectIdsQuery.Select(p => p.ProjectID).ToListAsync();
 
         if (projectIds.Count == 0)
             return Ok(new { total = 0, items = Array.Empty<object>(), stats = (object?)null, groups = Array.Empty<string>() });
@@ -66,8 +72,9 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         if (!string.IsNullOrWhiteSpace(group))
             q = q.Where(k => k.Phan_Nhom == group);
 
-        if (status == "active")   q = q.Where(k => k.Status == 1);
-        else if (status == "inactive") q = q.Where(k => k.Status == 0);
+        if (status == "active")             q = q.Where(k => k.Status == 1 || k.Status == 0 || k.Status == null || (k.Status != 2 && k.Status != 3));
+        else if (status == "top")           q = q.Where(k => k.Status == 2);
+        else if (status == "maintenance")   q = q.Where(k => k.Status == 3);
 
         // Lọc theo tier nhanh
         q = tier switch
@@ -105,13 +112,15 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
                 lastRank      = k.Last_Index,
                 cost          = k.Chi_Phi,
                 link          = k.Link,
-                status        = k.Status == 1 ? "active" : "inactive",
+                status        = k.Status == 1 ? "active" :
+                                k.Status == 2 ? "top" :
+                                k.Status == 3 ? "maintenance" : "active",
                 createdAt     = k.Create_Date,
                 lastIndexDate = k.Last_Index_Date,
             })
             .ToListAsync();
 
-        // Stats (luôn tính trên toàn bộ keyword của KH, không filter)
+        // Stats (luôn tính trên toàn bộ dự án đã chọn của KH, không filter)
         var baseQ = legacy.TSeoKeywords.AsNoTracking()
             .Where(k => k.SEO_ID.HasValue && projectIds.Contains(k.SEO_ID.Value));
 
@@ -138,9 +147,113 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         return Ok(new { total, items, stats, groups });
     }
 
+    [HttpGet("/api/portal/seo/keyword-rank-trend")]
+    public async Task<IActionResult> GetKeywordRankTrend(
+        [FromQuery] string keyword,
+        [FromQuery] int? projectId,
+        [FromQuery] string? granularity = "month",
+        [FromQuery] DateTime? dateFrom = null,
+        [FromQuery] DateTime? dateTo = null)
+    {
+        if (!TryGetCustomerId(out var customerId))
+            return Forbid();
+
+        if (string.IsNullOrWhiteSpace(keyword))
+            return BadRequest(new { message = "Keyword is required." });
+
+        var projectIds = await legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId)
+            .Select(p => p.ProjectID)
+            .ToListAsync();
+
+        if (projectIds.Count == 0)
+            return Ok(new { keyword, rankingTrend = Array.Empty<object>() });
+
+        var selectedProjectIds = projectId.HasValue && projectIds.Contains(projectId.Value)
+            ? new[] { projectId.Value }
+            : projectIds.ToArray();
+
+        var keywordText = keyword.Trim();
+        var keywordEntity = await legacy.TSeoKeywords.AsNoTracking()
+            .Where(k => k.Keyword != null 
+                     && k.Keyword == keywordText 
+                     && k.SEO_ID.HasValue 
+                     && selectedProjectIds.Contains(k.SEO_ID.Value))
+            .OrderByDescending(k => k.Last_Index_Date)
+            .FirstOrDefaultAsync();
+
+        if (keywordEntity == null)
+        {
+            keywordEntity = await legacy.TSeoKeywords.AsNoTracking()
+                .Where(k => k.Keyword != null 
+                         && k.Keyword.Contains(keywordText) 
+                         && k.SEO_ID.HasValue 
+                         && selectedProjectIds.Contains(k.SEO_ID.Value))
+                .OrderByDescending(k => k.Last_Index_Date)
+                .FirstOrDefaultAsync();
+        }
+
+        if (keywordEntity == null)
+            return Ok(new { keyword, rankingTrend = Array.Empty<object>() });
+
+        var now = DateTime.Now;
+        var isDay = string.Equals(granularity, "day", StringComparison.OrdinalIgnoreCase);
+        var fromDate = isDay ? (dateFrom ?? now.AddDays(-29)).Date : now.AddMonths(-11).Date;
+        var toDate = isDay ? (dateTo ?? now).Date : now.Date;
+        if (toDate < fromDate) (fromDate, toDate) = (toDate, fromDate);
+        if (isDay && (toDate - fromDate).TotalDays > 90) fromDate = toDate.AddDays(-90);
+
+        var rawHistory = await legacy.TDataForSeoKeywordRankHistories.AsNoTracking()
+            .Where(h => h.ExternalID == keywordEntity.ID_Keyword
+                     && h.ChangedAt.HasValue
+                     && h.ChangedAt.Value.Date >= fromDate
+                     && h.ChangedAt.Value.Date <= toDate)
+            .OrderByDescending(h => h.ChangedAt)
+            .ToListAsync();
+
+        if (rawHistory.Count == 0)
+        {
+            var currentDate = (keywordEntity.Last_Index_Date ?? toDate).Date;
+            var previousDate = isDay ? currentDate.AddDays(-1) : currentDate.AddMonths(-1);
+            var fallback = new[]
+            {
+                new { date = previousDate.ToString(isDay ? "yyyy-MM-dd" : "yyyy-MM"), rank = keywordEntity.Last_Index ?? keywordEntity.Current_Index, keyword = keywordEntity.Keyword },
+                new { date = currentDate.ToString(isDay ? "yyyy-MM-dd" : "yyyy-MM"), rank = keywordEntity.Current_Index, keyword = keywordEntity.Keyword },
+            }.Where(x => x.rank.HasValue).Cast<object>().ToArray();
+
+            return Ok(new { keyword = keywordEntity.Keyword ?? keyword, rankingTrend = fallback });
+        }
+
+        var trend = (isDay
+                ? rawHistory
+                    .GroupBy(h => h.ChangedAt!.Value.Date)
+                    .OrderBy(g => g.Key)
+                    .Select(g => new
+                    {
+                        date = g.Key.ToString("yyyy-MM-dd"),
+                        rank = g.First().Rank,
+                        keyword = keywordEntity.Keyword
+                    })
+                : rawHistory
+                    .GroupBy(h => new { h.ChangedAt!.Value.Year, h.ChangedAt!.Value.Month })
+                    .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.Month)
+                    .Select(g => new
+                    {
+                        date = new DateTime(g.Key.Year, g.Key.Month, 1).ToString("yyyy-MM"),
+                        rank = g.First().Rank,
+                        keyword = keywordEntity.Keyword
+                    }))
+            .Where(x => x.rank.HasValue)
+            .Cast<object>()
+            .ToArray();
+
+        return Ok(new { keyword = keywordEntity.Keyword ?? keyword, rankingTrend = trend });
+    }
+
     // ── GET: Bài viết SEO của khách hàng ─────────────────────────────────────
     [HttpGet("/api/portal/seo/articles")]
     public async Task<IActionResult> GetArticles(
+        [FromQuery] int?      projectId,
         [FromQuery] string?   search,
         [FromQuery] string?   status,
         [FromQuery] string?   keyword,
@@ -155,11 +268,16 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         if (!TryGetCustomerId(out var customerId))
             return Forbid();
 
-        // Lấy keyword IDs của khách hàng
-        var projectIds = await legacy.TProjects.AsNoTracking()
-            .Where(p => p.CustomerID == (int)customerId)
-            .Select(p => p.ProjectID)
-            .ToListAsync();
+        // Lấy ProjectID của khách hàng, lọc theo projectId nếu có
+        var projectQuery = legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId);
+
+        if (projectId.HasValue)
+        {
+            projectQuery = projectQuery.Where(p => p.ProjectID == projectId.Value);
+        }
+
+        var projectIds = await projectQuery.Select(p => p.ProjectID).ToListAsync();
 
         if (projectIds.Count == 0)
             return Ok(new { total = 0, items = Array.Empty<object>() });
@@ -248,9 +366,63 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         return Ok(new { total, items = result, statusCounts });
     }
 
+    [HttpGet("/api/portal/seo/articles/{id:long}")]
+    public async Task<IActionResult> GetArticleById(long id)
+    {
+        if (!TryGetCustomerId(out var customerId))
+            return Forbid();
+
+        var projectIds = await legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId)
+            .Select(p => p.ProjectID)
+            .ToListAsync();
+
+        if (projectIds.Count == 0)
+            return NotFound();
+
+        var keywordIds = await legacy.TSeoKeywords.AsNoTracking()
+            .Where(k => k.SEO_ID.HasValue && projectIds.Contains(k.SEO_ID.Value))
+            .Select(k => k.ID_Keyword)
+            .ToListAsync();
+
+        if (keywordIds.Count == 0)
+            return NotFound();
+
+        var a = await legacy.TSeoBaiViets.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ID_BaiViet == id && x.ID_Keyword.HasValue && keywordIds.Contains(x.ID_Keyword.Value));
+
+        if (a == null)
+            return NotFound();
+
+        var keywordName = await legacy.TSeoKeywords.AsNoTracking()
+            .Where(k => k.ID_Keyword == a.ID_Keyword)
+            .Select(k => k.Keyword)
+            .FirstOrDefaultAsync();
+
+        return Ok(new
+        {
+            id          = a.ID_BaiViet,
+            title       = a.Title,
+            content     = a.Content,
+            metaTitle   = a.MetaTitle,
+            metaDesc    = a.MetaDescription,
+            link        = a.Link_Detail,
+            status      = a.Status,
+            statusLabel = a.Status == 3 ? "Đã đăng" : a.Status == 2 ? "Chờ duyệt" : a.Status == 1 ? "Đang làm" : "Nháp",
+            createdAt   = a.Create_Date,
+            finishedAt  = a.Finish_Date,
+            keyword     = keywordName,
+        });
+    }
+
     // ── GET: Báo cáo SEO của riêng khách hàng ───────────────────────────────
     [HttpGet("/api/portal/seo/report")]
-    public async Task<IActionResult> GetSeoReport([FromQuery] int year = 0)
+    public async Task<IActionResult> GetSeoReport(
+        [FromQuery] int? projectId,
+        [FromQuery] int year = 0,
+        [FromQuery] string? granularity = null,
+        [FromQuery] DateTime? dateFrom = null,
+        [FromQuery] DateTime? dateTo = null)
     {
         if (!TryGetCustomerId(out var customerId))
             return Forbid();
@@ -259,11 +431,16 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         var yearStart = new DateTime(year, 1, 1);
         var yearEnd   = yearStart.AddYears(1);
 
-        // Lấy ProjectID của khách hàng
-        var projectIds = await legacy.TProjects.AsNoTracking()
-            .Where(p => p.CustomerID == (int)customerId)
-            .Select(p => p.ProjectID)
-            .ToListAsync();
+        // Lấy ProjectID của khách hàng, lọc theo projectId nếu có
+        var projectQuery = legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId);
+
+        if (projectId.HasValue)
+        {
+            projectQuery = projectQuery.Where(p => p.ProjectID == projectId.Value);
+        }
+
+        var projectIds = await projectQuery.Select(p => p.ProjectID).ToListAsync();
 
         if (projectIds.Count == 0)
         {
@@ -370,6 +547,7 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
     // ── GET: Traffic/Lead từ TLog_Web cho domain của khách hàng ──────────────
     [HttpGet("/api/portal/lead")]
     public async Task<IActionResult> GetLead(
+        [FromQuery] int? projectId,
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to)
     {
@@ -383,14 +561,19 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
         static string Norm(string? d) =>
             (d ?? "").Replace("https://", "").Replace("http://", "").TrimEnd('/').ToLower().Trim();
 
-        // Lấy domain của khách hàng từ TProject
-        var domains = await legacy.TProjects.AsNoTracking()
-            .Where(p => p.CustomerID == (int)customerId && p.Domain != null && p.Domain != "")
-            .Select(p => new { p.ProjectID, p.Name, p.Domain })
-            .ToListAsync();
+        // Lấy domain của khách hàng từ TProject, lọc theo projectId nếu có
+        var projectQuery = legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId && p.Domain != null && p.Domain != "");
+
+        if (projectId.HasValue)
+        {
+            projectQuery = projectQuery.Where(p => p.ProjectID == projectId.Value);
+        }
+
+        var domains = await projectQuery.Select(p => new { p.ProjectID, p.Name, p.Domain }).ToListAsync();
 
         if (domains.Count == 0)
-            return Ok(new { domains = Array.Empty<object>(), totalVisits = 0, visitsByDay = Array.Empty<object>(), topPages = Array.Empty<object>() });
+            return Ok(new { domains = Array.Empty<object>(), totalVisits = 0, uniqueIp = 0, visitsByDay = Array.Empty<object>(), topPages = Array.Empty<object>() });
 
         var domainSet = domains.Select(d => Norm(d.Domain)).ToHashSet();
 
@@ -433,4 +616,141 @@ public class PortalSeoController(LegacyDbContext legacy) : ControllerBase
 
         return Ok(new { domains = byDomain, totalVisits, uniqueIp, visitsByDay, topPages });
     }
+
+    // ── GET: Thông báo của khách hàng ────────────────────────────────────────
+    [HttpGet("/api/portal/notifications")]
+    public async Task<IActionResult> GetNotifications()
+    {
+        if (!TryGetCustomerId(out var customerId))
+            return Forbid();
+
+        var now   = DateTime.Now;
+        var items = new List<PortalNotifItem>();
+
+        // 1. Hợp đồng hết hạn hôm nay
+        var expiredToday = await legacy.TContracts.AsNoTracking()
+            .Where(c => c.CustomerID == customerId
+                     && c.EndDate != null
+                     && c.EndDate!.Value.Date == now.Date
+                     && c.Status != 3)
+            .Take(3).ToListAsync();
+
+        foreach (var c in expiredToday)
+            items.Add(new PortalNotifItem(
+                $"exp-today-{c.ContractID}",
+                "🔴 Hợp đồng hết hạn hôm nay",
+                $"HĐ {c.ContractCode ?? $"#{c.ContractID}"} đã hết hạn hôm nay.",
+                "contract_expired", "/portal/contracts", now));
+
+        // 2. Hợp đồng sắp hết hạn ≤ 30 ngày
+        var soonExpire = await legacy.TContracts.AsNoTracking()
+            .Where(c => c.CustomerID == customerId
+                     && c.EndDate != null
+                     && c.EndDate!.Value > now
+                     && c.EndDate!.Value <= now.AddDays(30)
+                     && c.Status != 3)
+            .OrderBy(c => c.EndDate)
+            .Take(5).ToListAsync();
+
+        foreach (var c in soonExpire)
+        {
+            var d = (int)(c.EndDate!.Value - now).TotalDays;
+            items.Add(new PortalNotifItem(
+                $"exp-soon-{c.ContractID}",
+                d <= 7 ? $"⚠ Hợp đồng sắp hết hạn — còn {d} ngày" : $"Hợp đồng hết hạn sau {d} ngày",
+                $"HĐ {c.ContractCode ?? $"#{c.ContractID}"} hết hạn vào {c.EndDate!.Value:dd/MM/yyyy}.",
+                d <= 7 ? "warning" : "info", "/portal/contracts",
+                now.AddSeconds(-d * 60)));
+        }
+
+        // 3. Bài viết SEO mới đăng trong 7 ngày
+        var projectIds = await legacy.TProjects.AsNoTracking()
+            .Where(p => p.CustomerID == (int)customerId)
+            .Select(p => p.ProjectID).ToListAsync();
+
+        if (projectIds.Count > 0)
+        {
+            var kwIds = await legacy.TSeoKeywords.AsNoTracking()
+                .Where(k => k.SEO_ID.HasValue && projectIds.Contains(k.SEO_ID.Value))
+                .Select(k => k.ID_Keyword).ToListAsync();
+
+            if (kwIds.Count > 0)
+            {
+                var newArticles = await legacy.TSeoBaiViets.AsNoTracking()
+                    .Where(a => a.ID_Keyword.HasValue
+                             && kwIds.Contains(a.ID_Keyword.Value)
+                             && a.Status == 3
+                             && a.Finish_Date >= now.AddDays(-7))
+                    .OrderByDescending(a => a.Finish_Date)
+                    .Take(5).ToListAsync();
+
+                foreach (var a in newArticles)
+                    items.Add(new PortalNotifItem(
+                        $"article-{a.ID_BaiViet}",
+                        "📝 Bài viết mới được đăng",
+                        a.Title ?? "Bài viết SEO mới đã được xuất bản.",
+                        "new_article", "/portal/seo/articles",
+                        a.Finish_Date ?? now));
+            }
+        }
+
+        var sorted = items.OrderByDescending(n => n.CreatedAt).Take(10).ToList();
+        return Ok(new
+        {
+            total  = sorted.Count,
+            unread = sorted.Count,
+            items  = sorted.Select(n => new
+            {
+                id        = n.Id,
+                title     = n.Title,
+                content   = n.Content,
+                type      = n.Type,
+                isRead    = false,
+                linkUrl   = n.LinkUrl,
+                createdAt = n.CreatedAt,
+            }),
+        });
+    }
+
+    // ── PUT: Cập nhật thông tin liên hệ của khách hàng ──────────────────────
+    [HttpPut("/api/portal/profile")]
+    public async Task<IActionResult> UpdateProfile([FromBody] PortalProfileUpdateDto dto)
+    {
+        if (!TryGetCustomerId(out var customerId))
+            return Forbid();
+
+        var customer = await legacy.TCustomers.FirstOrDefaultAsync(c => c.CustomerID == customerId);
+        if (customer is null) return NotFound();
+
+        if (!string.IsNullOrWhiteSpace(dto.ContactName))
+            customer.ContactName = dto.ContactName.Trim();
+        if (dto.Phone is not null)
+            customer.Phone = dto.Phone.Trim();
+        if (dto.Email is not null)
+            customer.Email = dto.Email.Trim();
+
+        await legacy.SaveChangesAsync();
+
+        return Ok(new
+        {
+            Id        = (object)customerId,
+            FullName  = customer.ContactName ?? customer.CustomerName,
+            Email     = customer.Email,
+            Phone     = customer.Phone,
+            AvatarUrl = (string?)null,
+            role      = "Customer",
+            isLegacy  = false,
+        });
+    }
 }
+
+sealed record PortalNotifItem(
+    string   Id,
+    string   Title,
+    string   Content,
+    string   Type,
+    string   LinkUrl,
+    DateTime CreatedAt
+);
+
+public record PortalProfileUpdateDto(string? ContactName, string? Phone, string? Email);

@@ -36,7 +36,7 @@ interface CommandPaletteProps {
 
 interface CustomerResult { id: string; code: string; name: string; phone?: string; status: string }
 interface ContractResult { id: string; code: string; name: string; status: string }
-interface KeywordResult  { id: string; keyword: string; ranking?: number; status: string }
+interface KeywordResult  { id: string; keyword: string; ranking?: number; currentRank?: number; status: string }
 
 const STATUS_COLOR: Record<string, string> = {
   Active: 'green', Potential: 'blue', Inactive: 'orange', Lost: 'red',
@@ -47,38 +47,46 @@ const STATUS_COLOR: Record<string, string> = {
 
 export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const navigate    = useNavigate()
-  const { clearAuth } = useAuthStore()
+  const { user, clearAuth } = useAuthStore()
   const { token }   = theme.useToken()
   const [search, setSearch]     = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<any>(null)
 
   const isSearching = search.trim().length >= 2
+  const isPortal = !!user?.customerId
 
   // ── Live search queries ────────────────────────────────────────────────────
 
   const { data: customerData, isFetching: fetchingCustomers } = useQuery({
     queryKey: ['cmd-customers', search],
     queryFn: () => api.get('/customers', { params: { search: search.trim(), pageSize: 5 } }).then(r => r.data),
-    enabled: isSearching && open,
+    enabled: isSearching && open && !isPortal,
     staleTime: 10_000,
   })
 
   const { data: contractData, isFetching: fetchingContracts } = useQuery({
     queryKey: ['cmd-contracts', search],
     queryFn: () => api.get('/contracts', { params: { search: search.trim(), pageSize: 5 } }).then(r => r.data),
-    enabled: isSearching && open,
+    enabled: isSearching && open && !isPortal,
     staleTime: 10_000,
   })
 
   const { data: keywordData, isFetching: fetchingKeywords } = useQuery({
-    queryKey: ['cmd-keywords', search],
-    queryFn: () => api.get('/seo/keywords', { params: { search: search.trim(), pageSize: 5 } }).then(r => r.data),
+    queryKey: ['cmd-keywords', search, isPortal],
+    queryFn: () => api.get(isPortal ? '/portal/seo/keywords' : '/seo/keywords', { params: { search: search.trim(), pageSize: 5 } }).then(r => r.data),
     enabled: isSearching && open,
     staleTime: 10_000,
   })
 
-  const isFetching = fetchingCustomers || fetchingContracts || fetchingKeywords
+  const { data: articleData, isFetching: fetchingArticles } = useQuery({
+    queryKey: ['cmd-portal-articles', search],
+    queryFn: () => api.get('/portal/seo/articles', { params: { search: search.trim(), pageSize: 5 } }).then(r => r.data),
+    enabled: isSearching && open && isPortal,
+    staleTime: 10_000,
+  })
+
+  const isFetching = fetchingCustomers || fetchingContracts || fetchingKeywords || fetchingArticles
 
   // ── Static commands ────────────────────────────────────────────────────────
 
@@ -90,7 +98,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
     onClose()
   }
 
-  const staticCommands: CommandItem[] = [
+  const adminStaticCommands: CommandItem[] = [
     {
       key: 'nav-dashboard',
       title: 'Đi tới Tổng quan',
@@ -156,6 +164,53 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
     },
   ]
 
+  const portalStaticCommands: CommandItem[] = [
+    {
+      key: 'nav-portal-lead',
+      title: 'Xem Traffic / Leads',
+      description: 'Thống kê lượng truy cập và lead từ website của bạn',
+      icon: <BarChartOutlined />, category: 'navigation', shortcut: 'G T',
+      action: () => { navigate('/portal/lead'); onClose() },
+    },
+    {
+      key: 'nav-portal-keywords',
+      title: 'Xem Từ khóa SEO',
+      description: 'Theo dõi thứ hạng từ khóa Google của dự án',
+      icon: <SearchOutlined />, category: 'navigation', shortcut: 'G K',
+      action: () => { navigate('/portal/seo/keywords'); onClose() },
+    },
+    {
+      key: 'nav-portal-articles',
+      title: 'Xem Bài viết SEO',
+      description: 'Duyệt bài viết chuẩn SEO và nội dung do AI hỗ trợ',
+      icon: <FileTextOutlined />, category: 'navigation', shortcut: 'G A',
+      action: () => { navigate('/portal/seo/articles'); onClose() },
+    },
+    {
+      key: 'nav-portal-tickets',
+      title: 'Xem Yêu cầu Hỗ trợ (Tickets)',
+      description: 'Gửi yêu cầu hỗ trợ kỹ thuật và theo dõi phản hồi',
+      icon: <TeamOutlined />, category: 'navigation', shortcut: 'G H',
+      action: () => { navigate('/portal/tickets'); onClose() },
+    },
+    {
+      key: 'nav-profile',
+      title: 'Trang cá nhân',
+      description: 'Xem thông tin tài khoản cá nhân của bạn',
+      icon: <UserOutlined />, category: 'navigation', shortcut: 'G P',
+      action: () => { navigate('/profile'); onClose() },
+    },
+    {
+      key: 'sys-logout',
+      title: 'Đăng xuất khỏi hệ thống',
+      description: 'Thoát phiên làm việc hiện tại an toàn',
+      icon: <LogoutOutlined />, category: 'system', shortcut: '⌥ L',
+      action: handleLogout,
+    },
+  ]
+
+  const staticCommands = isPortal ? portalStaticCommands : adminStaticCommands
+
   // ── Build filtered + live results ─────────────────────────────────────────
 
   const filteredStatic = staticCommands.filter(cmd => {
@@ -169,7 +224,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   // Build live result items from API
   const liveResults: CommandItem[] = isSearching ? [
-    ...(customerData?.items ?? []).map((c: CustomerResult) => ({
+    ...(!isPortal ? (customerData?.items ?? []).map((c: CustomerResult) => ({
       key: `customer-${c.id}`,
       title: c.name,
       description: `${c.code}${c.phone ? ' · ' + c.phone : ''}`,
@@ -178,8 +233,8 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
       tag: c.status,
       tagColor: STATUS_COLOR[c.status],
       action: () => { navigate('/customers'); onClose() },
-    })),
-    ...(contractData?.items ?? []).map((c: ContractResult) => ({
+    })) : []),
+    ...(!isPortal ? (contractData?.items ?? []).map((c: ContractResult) => ({
       key: `contract-${c.id}`,
       title: c.name || c.code,
       description: `Hợp đồng · ${c.code}`,
@@ -188,17 +243,36 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
       tag: c.status,
       tagColor: STATUS_COLOR[c.status],
       action: () => { navigate('/contracts'); onClose() },
-    })),
-    ...(keywordData?.items ?? []).map((k: KeywordResult) => ({
-      key: `keyword-${k.id}`,
-      title: k.keyword,
-      description: `Từ khóa SEO${k.ranking ? ' · #' + k.ranking : ''}`,
-      icon: <GlobalOutlined style={{ color: '#52c41a' }} />,
+    })) : []),
+    ...(keywordData?.items ?? []).map((k: KeywordResult) => {
+      const rank = isPortal ? k.currentRank : k.ranking;
+      const statusLabel = isPortal 
+        ? 'Đang làm'
+        : k.status;
+      const tagColor = isPortal
+        ? 'green'
+        : STATUS_COLOR[k.status];
+      return {
+        key: `keyword-${k.id}`,
+        title: k.keyword,
+        description: `Từ khóa SEO${rank ? ' · #' + rank : ''}`,
+        icon: <GlobalOutlined style={{ color: '#52c41a' }} />,
+        category: 'result' as const,
+        tag: statusLabel,
+        tagColor: tagColor,
+        action: () => { navigate(isPortal ? '/portal/seo/keywords' : '/seo/keywords'); onClose() },
+      }
+    }),
+    ...(isPortal ? (articleData?.items ?? []).map((a: any) => ({
+      key: `article-${a.id}`,
+      title: a.title,
+      description: `Bài viết${a.keyword ? ' · ' + a.keyword : ''}`,
+      icon: <FileTextOutlined style={{ color: '#fa8c16' }} />,
       category: 'result' as const,
-      tag: k.status,
-      tagColor: STATUS_COLOR[k.status],
-      action: () => { navigate('/seo/keywords'); onClose() },
-    })),
+      tag: a.statusLabel,
+      tagColor: a.status === 3 ? 'green' : a.status === 2 ? 'blue' : 'orange',
+      action: () => { navigate('/portal/seo/articles'); onClose() },
+    })) : []),
   ] : []
 
   const allItems = isSearching
@@ -342,7 +416,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
           ref={inputRef}
           value={search}
           onChange={e => setSearch(e.target.value)}
-          placeholder="Nhập lệnh nhanh hoặc tìm kiếm khách hàng, hợp đồng, từ khóa..."
+          placeholder={isPortal ? "Nhập lệnh nhanh hoặc tìm kiếm từ khóa, bài viết..." : "Nhập lệnh nhanh hoặc tìm kiếm khách hàng, hợp đồng, từ khóa..."}
           variant="borderless"
           style={{ fontSize: 15, padding: 0, flex: 1 }}
         />
@@ -407,7 +481,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
         <span>Đóng: <Text code style={{ fontSize: 10 }}>ESC</Text></span>
         {isSearching && (
           <span style={{ marginLeft: 'auto' }}>
-            Tìm kiếm: KH · HĐ · Từ khóa
+            {isPortal ? 'Tìm kiếm: Từ khóa · Bài viết' : 'Tìm kiếm: KH · HĐ · Từ khóa'}
           </span>
         )}
       </div>

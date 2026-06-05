@@ -13,6 +13,7 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
     public DbSet<TContract> TContracts => Set<TContract>();
     public DbSet<TProject> TProjects => Set<TProject>();
     public DbSet<TDataForSeoKeyword> TDataForSeoKeywords => Set<TDataForSeoKeyword>();
+    public DbSet<TDataForSeoKeywordRankHistory> TDataForSeoKeywordRankHistories => Set<TDataForSeoKeywordRankHistory>();
     public DbSet<TEmployee> TEmployees => Set<TEmployee>();
     public DbSet<TSeoBaiViet> TSeoBaiViets => Set<TSeoBaiViet>();
     public DbSet<TSeoCategoryBaiViet> TSeoCategoryBaiViets => Set<TSeoCategoryBaiViet>();
@@ -32,7 +33,6 @@ public class LegacyDbContext(DbContextOptions<LegacyDbContext> options) : DbCont
             e.Property(x => x.ID).ValueGeneratedOnAdd(); // USERS.ID is IDENTITY
         });
 
-        // TCustomer
         modelBuilder.Entity<TCustomer>(e =>
         {
             e.ToTable("TCustomer");

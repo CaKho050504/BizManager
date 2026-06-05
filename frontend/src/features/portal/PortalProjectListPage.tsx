@@ -1,17 +1,19 @@
 import { useState } from 'react'
 import {
-  Table, Button, Tag, Card, Row, Col, Drawer, Progress, Timeline, Empty,
-  Spin, Typography, Badge, Divider,
+  Table, Button, Tag, Card, Row, Col, Drawer, Timeline, Empty,
+  Spin, Typography, Badge, Divider, Tooltip,
 } from 'antd'
 import {
   ProjectOutlined, ClockCircleOutlined, EyeOutlined,
   CalendarOutlined, UserOutlined, CheckCircleOutlined, SyncOutlined,
-  PlayCircleOutlined,
+  PlayCircleOutlined, SearchOutlined, CheckOutlined,
 } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import api from '../../lib/axios'
 import PageHeader from '../../components/common/PageHeader'
 import dayjs from 'dayjs'
+import { useProjectStore } from '../../store/projectStore'
 
 const { Text, Paragraph } = Typography
 
@@ -51,8 +53,13 @@ interface PortalProject {
 const STATUS_DEFS: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
   Planning:   { label: 'Lên kế hoạch', color: 'default', icon: <CalendarOutlined /> },
   InProgress: { label: 'Đang triển khai', color: 'blue',   icon: <PlayCircleOutlined /> },
+  Active:     { label: 'Đang hoạt động', color: 'green', icon: <PlayCircleOutlined /> },
   Suspended:  { label: 'Tạm dừng',     color: 'orange', icon: <SyncOutlined /> },
   Completed:  { label: 'Hoàn thành',   color: 'green',  icon: <CheckCircleOutlined /> },
+  1:          { label: 'Đang hoạt động', color: 'green', icon: <PlayCircleOutlined /> },
+  2:          { label: 'Đang triển khai', color: 'blue', icon: <PlayCircleOutlined /> },
+  3:          { label: 'Hoàn thành', color: 'green', icon: <CheckCircleOutlined /> },
+  4:          { label: 'Tạm dừng', color: 'orange', icon: <SyncOutlined /> },
 }
 
 const TASK_STATUS_DEFS: Record<string, { label: string; color: string }> = {
@@ -63,7 +70,22 @@ const TASK_STATUS_DEFS: Record<string, { label: string; color: string }> = {
 }
 
 export default function PortalProjectListPage() {
+  const navigate = useNavigate()
+  const { currentProjectId, switchProject } = useProjectStore()
   const [detailProjectId, setDetailProjectId] = useState<number | null>(null)
+
+  function handleSelectProject(id: number) {
+    switchProject(id)
+    navigate('/portal/seo/keywords')
+  }
+
+  function getProjectStatusDef(status: string | number) {
+    return STATUS_DEFS[String(status)] ?? {
+      label: status ? String(status) : 'Chưa cập nhật',
+      color: 'default',
+      icon: undefined,
+    }
+  }
 
   // Lấy danh sách dự án của riêng khách hàng
   const { data: projects, isLoading } = useQuery({
@@ -83,46 +105,58 @@ export default function PortalProjectListPage() {
       title: 'Tên dự án',
       dataIndex: 'name',
       render: (v: string, record: PortalProject) => (
-        <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, fontSize: 13.5 }}
-          onClick={() => setDetailProjectId(record.id)}>
-          {v}
-        </Button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Button type="link" size="small" style={{ padding: 0, fontWeight: 600, fontSize: 13.5 }}
+            onClick={() => setDetailProjectId(record.id)}>
+            {v}
+          </Button>
+          {currentProjectId === record.id && (
+            <Tag color="blue" style={{ fontSize: 10, borderRadius: 10 }}>
+              <CheckOutlined /> Đang xem
+            </Tag>
+          )}
+        </div>
       ),
     },
     {
       title: 'Thời gian',
       render: (_: any, r: PortalProject) => (
         <span style={{ fontSize: 12 }}>
-          {dayjs(r.startDate).format('DD/MM/YYYY')} - {dayjs(r.endDate).format('DD/MM/YYYY')}
+          {dayjs(r.startDate).format('DD/MM/YYYY')} — {dayjs(r.endDate).format('DD/MM/YYYY')}
         </span>
-      ),
-    },
-    {
-      title: 'Tiến độ hoàn thành',
-      dataIndex: 'progress',
-      width: 220,
-      render: (v: number) => (
-        <Progress percent={v} size="small" status={v === 100 ? 'success' : 'active'} />
       ),
     },
     {
       title: 'Trạng thái',
       dataIndex: 'status',
-      width: 140,
+      width: 150,
       render: (v: string) => {
-        const def = STATUS_DEFS[v]
+        const def = getProjectStatusDef(v)
         return <Tag icon={def?.icon} color={def?.color}>{def?.label ?? v}</Tag>
       },
     },
     {
       title: 'Thao tác',
       key: 'action',
-      width: 100,
+      width: 220,
       align: 'right' as const,
       render: (_: any, record: PortalProject) => (
-        <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => setDetailProjectId(record.id)}>
-          Xem chi tiết
-        </Button>
+        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+          <Button size="small" icon={<EyeOutlined />}
+            onClick={() => setDetailProjectId(record.id)}>
+            Chi tiết
+          </Button>
+          <Tooltip title="Lọc toàn bộ báo cáo SEO, Lead theo dự án này">
+            <Button
+              size="small"
+              type={currentProjectId === record.id ? 'primary' : 'default'}
+              icon={currentProjectId === record.id ? <CheckOutlined /> : <SearchOutlined />}
+              onClick={() => handleSelectProject(record.id)}
+            >
+              {currentProjectId === record.id ? 'Đang xem' : 'Xem báo cáo'}
+            </Button>
+          </Tooltip>
+        </div>
       ),
     },
   ]
@@ -141,6 +175,9 @@ export default function PortalProjectListPage() {
           dataSource={projects ?? []}
           loading={isLoading}
           rowKey="id"
+          rowClassName={(r: PortalProject) =>
+            currentProjectId === r.id ? 'ant-table-row-selected' : ''
+          }
           pagination={{ showSizeChanger: true, showTotal: total => `Tổng số: ${total} dự án` }}
           scroll={{ x: 800 }}
         />
@@ -172,16 +209,19 @@ export default function PortalProjectListPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '100%' }}>
             {/* Overview */}
             <Card size="small" style={{ background: '#fafafa' }}>
-              <div style={{ marginBottom: 12 }}>
-                <div style={{ fontSize: 12, color: '#8c8c8c' }}>Tiến độ tổng thể dự án</div>
-                <Progress percent={detailData.progress} status={detailData.progress === 100 ? 'success' : 'active'} />
-              </div>
               <Row gutter={16}>
                 <Col span={12}>
                   <div style={{ fontSize: 11, color: '#8c8c8c' }}>Trạng thái</div>
-                  <Tag icon={STATUS_DEFS[detailData.status]?.icon} color={STATUS_DEFS[detailData.status]?.color}>
-                    {STATUS_DEFS[detailData.status]?.label ?? detailData.status}
-                  </Tag>
+                  {(() => {
+                    const def = getProjectStatusDef(detailData.status)
+                    return <Tag icon={def.icon} color={def.color}>{def.label}</Tag>
+                  })()}
+                </Col>
+                <Col span={12}>
+                  <div style={{ fontSize: 11, color: '#8c8c8c' }}>Thời gian</div>
+                  <Text style={{ fontSize: 12 }}>
+                    {dayjs(detailData.startDate).format('DD/MM/YYYY')} - {dayjs(detailData.endDate).format('DD/MM/YYYY')}
+                  </Text>
                 </Col>
               </Row>
               {detailData.description && (

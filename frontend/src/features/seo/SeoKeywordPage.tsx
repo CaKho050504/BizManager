@@ -54,9 +54,18 @@ interface KeywordForm {
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const STATUS_OPTS = [
-  { value: 'Active',   label: 'Đang theo dõi' },
-  { value: 'inactive', label: 'Tạm dừng' },
+  { value: 'Top',         label: '★ Đã lên top' },
+  { value: 'Active',      label: '● Đang làm' },
+  { value: 'Maintenance', label: '⚙ Bảo trì' },
 ]
+
+const STATUS_COLOR: Record<string, string> = {
+  Top: 'gold', Active: 'processing', Maintenance: 'cyan', Inactive: 'default',
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  Top: 'Đã lên top', Active: 'Đang làm', Maintenance: 'Bảo trì', Inactive: 'Đang làm',
+}
 
 const SORT_OPTS = [
   { value: 'created-desc', label: 'Mới nhất' },
@@ -174,7 +183,7 @@ export default function SeoKeywordPage() {
       seoId:      r.seoId,
       keyword:    r.keyword,
       group:      r.group,
-      status:     r.status === 'Active' ? 'Active' : 'inactive',
+      status:     r.status,
       link:       r.link,
       cost:       r.cost,
     })
@@ -237,8 +246,8 @@ export default function SeoKeywordPage() {
     {
       title: 'Trạng thái', dataIndex: 'status', width: 130,
       render: (v: string) => (
-        <Tag color={v === 'Active' ? 'green' : 'default'}>
-          {v === 'Active' ? 'Đang theo dõi' : 'Tạm dừng'}
+        <Tag color={STATUS_COLOR[v] ?? 'default'}>
+          {STATUS_LABEL[v] ?? v}
         </Tag>
       ),
     },
