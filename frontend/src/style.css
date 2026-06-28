@@ -1,5 +1,5 @@
-:root {
-  /* ── Brand palette ─────────────────────────── */
+﻿:root {
+  /* â”€â”€ Brand palette â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
   --primary:        #0ea5e9;
   --primary-light:  #e0f2fe;
   --primary-dark:   #0284c7;
@@ -12,7 +12,7 @@
   --danger:         #ef4444;
   --danger-light:   #fee2e2;
 
-  /* ── Neutrals ──────────────────────────────── */
+  /* â”€â”€ Neutrals â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
   --text:           #475569;
   --text-h:         #0f172a;
   --text-muted:     #94a3b8;
@@ -21,19 +21,19 @@
   --border:         #e2e8f0;
   --border-subtle:  #f1f5f9;
 
-  /* ── Shadows ───────────────────────────────── */
+  /* â”€â”€ Shadows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
   --shadow-sm:  0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05);
   --shadow-md:  0 4px 12px rgba(0,0,0,.08), 0 2px 4px rgba(0,0,0,.05);
   --shadow-lg:  0 10px 25px rgba(0,0,0,.1),  0 4px 8px rgba(0,0,0,.06);
   --shadow:     var(--shadow-md);
 
-  /* ── Legacy aliases kept for login styles ──── */
+  /* â”€â”€ Legacy aliases kept for login styles â”€â”€â”€â”€ */
   --code-bg:        #f1f5f9;
   --accent-bg:      rgba(139,92,246,.1);
   --accent-border:  rgba(139,92,246,.4);
   --social-bg:      rgba(241,245,249,.6);
 
-  /* ── Typography ────────────────────────────── */
+  /* â”€â”€ Typography â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
   --sans:    'Inter', system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: 'Inter', system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono:    ui-monospace, Consolas, monospace;
@@ -53,7 +53,24 @@
   }
 }
 
-/* ── App-wide redesign tokens ──────────────────────────────────────────────── */
+:root[data-theme='dark'] {
+  --text:           #cbd5e1;
+  --text-h:         #f8fafc;
+  --text-muted:     #94a3b8;
+  --bg:             #07111f;
+  --bg-card:        #0f1b2d;
+  --border:         #263449;
+  --border-subtle:  #1f2a3a;
+  --code-bg:        #111c2e;
+  --accent-bg:      rgba(14,165,233,.14);
+  --accent-border:  rgba(14,165,233,.42);
+  --social-bg:      rgba(15,23,42,.72);
+  --shadow-sm:      0 1px 3px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.22);
+  --shadow-md:      0 8px 24px rgba(0,0,0,.34);
+  --shadow-lg:      0 18px 46px rgba(0,0,0,.42);
+  color-scheme: dark;
+}
+/* â”€â”€ App-wide redesign tokens â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 body {
   background: var(--bg) !important;
@@ -118,7 +135,7 @@ body {
   font-weight: 700 !important;
 }
 
-/* Page layout — always light */
+/* Page layout â€” always light */
 .ant-layout {
   background: var(--bg) !important;
 }
@@ -173,7 +190,7 @@ body {
   color: #374151 !important;
 }
 
-/* ── Dashboard stat card overrides ────────────────────────────────────────── */
+/* â”€â”€ Dashboard stat card overrides â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 .dash-stat-card .ant-card-body {
   padding: 20px !important;
@@ -216,7 +233,7 @@ body {
   font-weight: 600;
 }
 
-/* ── SEO rank badges ────────────────────────────────────────────────────────  */
+/* â”€â”€ SEO rank badges â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€  */
 
 .rank-top3 {
   background: linear-gradient(135deg, #fbbf24, #f59e0b) !important;
@@ -250,7 +267,7 @@ body {
   border-color: #e2e8f0 !important;
 }
 
-/* Dark mode disabled — app is always light */
+/* Dark mode disabled â€” app is always light */
 
 body {
   margin: 0;
@@ -279,7 +296,7 @@ body {
   max-width: 136px;
   object-fit: contain;
   object-position: left center;
-  /* Logo PNG nền đen: hòa với header tối */
+  /* Logo PNG ná»n Ä‘en: hÃ²a vá»›i header tá»‘i */
   mix-blend-mode: lighten;
 }
 
@@ -813,4 +830,81 @@ code {
     right: 0;
     border-right-color: var(--border);
   }
+}
+
+:root[data-theme='dark'] .ant-card,
+:root[data-theme='dark'] .ant-modal-content,
+:root[data-theme='dark'] .ant-popover-inner,
+:root[data-theme='dark'] .ant-drawer-content,
+:root[data-theme='dark'] .ant-table,
+:root[data-theme='dark'] .ant-table-container {
+  background: var(--bg-card) !important;
+  color: var(--text) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+:root[data-theme='dark'] .ant-card-head,
+:root[data-theme='dark'] .ant-modal-header,
+:root[data-theme='dark'] .ant-drawer-header {
+  background: var(--bg-card) !important;
+  border-color: var(--border-subtle) !important;
+  color: var(--text-h) !important;
+}
+
+:root[data-theme='dark'] .ant-table-thead > tr > th {
+  background: #111c2e !important;
+  color: #cbd5e1 !important;
+  border-bottom-color: var(--border) !important;
+}
+
+:root[data-theme='dark'] .ant-table-tbody > tr > td {
+  background: var(--bg-card) !important;
+  color: var(--text) !important;
+  border-bottom-color: var(--border-subtle) !important;
+}
+
+:root[data-theme='dark'] .ant-table-tbody > tr:nth-child(even) > td {
+  background: #0b1627 !important;
+}
+
+:root[data-theme='dark'] .ant-table-tbody > tr:hover > td {
+  background: #10243a !important;
+}
+
+:root[data-theme='dark'] .ant-layout-sider,
+:root[data-theme='dark'] .ant-layout-sider .ant-menu {
+  background: var(--bg-card) !important;
+}
+
+:root[data-theme='dark'] .ant-layout-sider .ant-menu-item,
+:root[data-theme='dark'] .ant-layout-sider .ant-menu-item-group-title {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme='dark'] .ant-layout-sider .ant-menu-item-selected {
+  background-color: rgba(14, 165, 233, 0.18) !important;
+  color: #7dd3fc !important;
+}
+
+:root[data-theme='dark'] .ant-input,
+:root[data-theme='dark'] .ant-input-affix-wrapper,
+:root[data-theme='dark'] .ant-input-number,
+:root[data-theme='dark'] .ant-select-selector,
+:root[data-theme='dark'] .ant-picker {
+  background: #0b1627 !important;
+  color: var(--text-h) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme='dark'] .ant-input::placeholder {
+  color: #64748b !important;
+}
+
+:root[data-theme='dark'] h1,
+:root[data-theme='dark'] h2,
+:root[data-theme='dark'] h3,
+:root[data-theme='dark'] h4,
+:root[data-theme='dark'] h5,
+:root[data-theme='dark'] .ant-typography {
+  color: var(--text-h) !important;
 }

@@ -12,6 +12,52 @@ namespace BizManager.API.Controllers;
 [RequirePermission("seo.keyword.view")]
 public class SeoKeywordController(LegacyDbContext legacy) : ControllerBase
 {
+    [HttpGet("stats")]
+    public async Task<IActionResult> GetStats()
+    {
+        var total = await legacy.TSeoKeywords.CountAsync();
+        var ranked = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index > 0);
+        var top3 = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index != null && k.Current_Index > 0 && k.Current_Index <= 3);
+        var top4to10 = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 4 && k.Current_Index <= 10);
+        var top11to20 = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 11 && k.Current_Index <= 20);
+        var top21to50 = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 21 && k.Current_Index <= 50);
+        var top51to100 = await legacy.TSeoKeywords.CountAsync(k => k.Current_Index >= 51 && k.Current_Index <= 100);
+
+        return Ok(new
+        {
+            keywords = new
+            {
+                total,
+                ranked,
+                unranked = total - ranked,
+                top3,
+                top4to10,
+                top11to20,
+                top21to50,
+                top51to100,
+            },
+        });
+    }
+
+    [HttpGet("groups")]
+    public async Task<IActionResult> GetGroups()
+    {
+        var rows = await legacy.TSeoKeywords
+            .GroupBy(k => string.IsNullOrWhiteSpace(k.Phan_Nhom) ? "Chua phan nhom" : k.Phan_Nhom!)
+            .Select(g => new
+            {
+                group = g.Key,
+                total = g.Count(),
+                ranked = g.Count(k => k.Current_Index != null && k.Current_Index > 0),
+                unranked = g.Count(k => k.Current_Index == null || k.Current_Index <= 0),
+            })
+            .OrderByDescending(x => x.total)
+            .ThenBy(x => x.group)
+            .ToListAsync();
+
+        return Ok(rows);
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetList(
         [FromQuery] string? search,

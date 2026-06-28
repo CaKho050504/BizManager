@@ -1,24 +1,56 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace BizManager.API.Authentication;
 
 public static class HardcodedAdminAccount
 {
-    public static readonly Guid Id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private const string UsernameVariable = "BIZMANAGER_ADMIN_USERNAME";
+    private const string PasswordVariable = "BIZMANAGER_ADMIN_PASSWORD";
+    private const string FullNameVariable = "BIZMANAGER_ADMIN_FULL_NAME";
+    private const string EmailVariable = "BIZMANAGER_ADMIN_EMAIL";
 
-    public const string Username = "superadmin";
-    public const string Password = "Admin@123456";
-    public const string FullName = "Super Admin";
-    public const string Email = "superadmin@local";
-    public const string Role = "Admin";
+    public static readonly Guid Id = new("00000000-0000-0000-0000-000000000001");
 
-    public static bool IsEnabled(IConfiguration config, IWebHostEnvironment env) =>
-        config.GetValue("Security:HardcodedAdmin:Enabled", env.IsDevelopment());
+    public static string Username => GetEnvironmentValue(UsernameVariable) ?? "admin";
+    public static string FullName => GetEnvironmentValue(FullNameVariable) ?? "System Administrator";
+    public static string Email => GetEnvironmentValue(EmailVariable) ?? string.Empty;
+    public static string Role => "Admin";
 
-    public static bool Matches(string username, string password) =>
-        username.Equals(Username, StringComparison.OrdinalIgnoreCase) &&
-        password == Password;
+    public static bool IsEnabled(IConfiguration configuration, IWebHostEnvironment environment)
+        => environment.IsDevelopment()
+           && configuration.GetValue<bool>("Authentication:HardcodedAdmin:Enabled")
+           && HasConfiguredCredentials();
 
-    public static bool IsHardcodedUser(Guid id, string? username) =>
-        id == Id &&
-        username != null &&
-        username.Equals(Username, StringComparison.OrdinalIgnoreCase);
+    public static bool Matches(string username, string password)
+    {
+        var configuredUsername = GetEnvironmentValue(UsernameVariable);
+        var configuredPassword = GetEnvironmentValue(PasswordVariable);
+        return configuredUsername is not null
+               && configuredPassword is not null
+               && FixedTimeEquals(configuredUsername, username)
+               && FixedTimeEquals(configuredPassword, password);
+    }
+
+    public static bool IsHardcodedUser(Guid userId, string? username)
+        => HasConfiguredCredentials()
+           && userId == Id
+           && string.Equals(username, Username, StringComparison.Ordinal);
+
+    private static bool HasConfiguredCredentials()
+        => GetEnvironmentValue(UsernameVariable) is not null
+           && GetEnvironmentValue(PasswordVariable) is not null;
+
+    private static string? GetEnvironmentValue(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    private static bool FixedTimeEquals(string expected, string actual)
+    {
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var actualBytes = Encoding.UTF8.GetBytes(actual);
+        return CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+    }
 }

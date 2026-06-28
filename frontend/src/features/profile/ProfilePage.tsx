@@ -2,11 +2,24 @@ import { CameraOutlined, LockOutlined, SaveOutlined, UserOutlined } from '@ant-d
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, App, Avatar, Button, Card, Col,
-  Divider, Input, Menu, Row, Space, Typography, Upload, theme,
+  Alert,
+  App,
+  Avatar,
+  Button,
+  Card,
+  Col,
+  Divider,
+  Input,
+  Menu,
+  Row,
+  Space,
+  Typography,
+  Upload,
+  theme,
 } from 'antd'
 import type { UploadProps } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import api from '../../lib/axios'
@@ -15,7 +28,7 @@ import { useAuthStore } from '../../store/authStore'
 const { Text, Title } = Typography
 
 interface ProfileUser {
-  id: number
+  id: number | string
   fullName: string
   email?: string | null
   phone?: string | null
@@ -70,6 +83,12 @@ export default function ProfilePage() {
   const queryClient = useQueryClient()
   const { user, updateUser } = useAuthStore()
   const [activeTab, setActiveTab] = useState<ProfileTab>('info')
+  const [passwordValues, setPasswordValues] = useState<PasswordForm>({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  })
+  const [passwordErrors, setPasswordErrors] = useState<Partial<Record<keyof PasswordForm, string>>>({})
   const profileQueryKey = ['profile', user?.id]
   const isCustomer = user?.role === 'Customer'
 
@@ -99,18 +118,13 @@ export default function ProfilePage() {
         .map((word) => word[0])
         .join('')
         .toUpperCase() || 'U',
-    [profile?.fullName]
+    [profile?.fullName],
   )
   const avatarSrc = resolveAvatarUrl(profile?.avatarUrl)
 
   const profileForm = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
     defaultValues: { fullName: profile?.fullName ?? '', phone: profile?.phone ?? '' },
-  })
-
-  const passwordForm = useForm<PasswordForm>({
-    resolver: zodResolver(passwordSchema),
-    defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
   })
 
   useEffect(() => {
@@ -143,7 +157,8 @@ export default function ProfilePage() {
         newPassword: data.newPassword,
       }),
     onSuccess: () => {
-      passwordForm.reset()
+      setPasswordValues({ currentPassword: '', newPassword: '', confirmPassword: '' })
+      setPasswordErrors({})
       message.success('Đổi mật khẩu thành công!')
     },
     onError: (err: { response?: { data?: { message?: string } } }) =>
@@ -167,6 +182,29 @@ export default function ProfilePage() {
   const beforeUpload: UploadProps['beforeUpload'] = (file) => {
     avatarMutation.mutate(file)
     return false
+  }
+
+  function updatePasswordField(field: keyof PasswordForm, value: string) {
+    setPasswordValues(prev => ({ ...prev, [field]: value }))
+    setPasswordErrors(prev => ({ ...prev, [field]: undefined }))
+  }
+
+  function submitPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const result = passwordSchema.safeParse(passwordValues)
+
+    if (!result.success) {
+      const nextErrors: Partial<Record<keyof PasswordForm, string>> = {}
+      result.error.issues.forEach(issue => {
+        const field = issue.path[0] as keyof PasswordForm | undefined
+        if (field && !nextErrors[field]) nextErrors[field] = issue.message
+      })
+      setPasswordErrors(nextErrors)
+      return
+    }
+
+    setPasswordErrors({})
+    changePasswordMutation.mutate(result.data)
   }
 
   return (
@@ -314,63 +352,52 @@ export default function ProfilePage() {
                   style={{ marginBottom: 20, borderRadius: 8 }}
                 />
               )}
-              <form onSubmit={passwordForm.handleSubmit((data) => changePasswordMutation.mutate(data))}>
+
+              <form onSubmit={submitPassword}>
                 <Row gutter={[16, 12]}>
                   <Col xs={24} md={12}>
-                    <Controller
-                      control={passwordForm.control}
-                      name="currentPassword"
-                      render={({ field, fieldState }) => (
-                        <div className="profile-form-item">
-                          <Text strong>Mật khẩu hiện tại</Text>
-                          <Input.Password
-                            {...field}
-                            size="large"
-                            placeholder="Nhập mật khẩu hiện tại"
-                            status={fieldState.error ? 'error' : ''}
-                          />
-                          {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
-                        </div>
-                      )}
-                    />
+                    <div className="profile-form-item">
+                      <Text strong>Mật khẩu hiện tại</Text>
+                      <Input.Password
+                        value={passwordValues.currentPassword}
+                        onChange={(event) => updatePasswordField('currentPassword', event.target.value)}
+                        size="large"
+                        placeholder="Nhập mật khẩu hiện tại"
+                        autoComplete="current-password"
+                        status={passwordErrors.currentPassword ? 'error' : ''}
+                      />
+                      {passwordErrors.currentPassword && <Text type="danger">{passwordErrors.currentPassword}</Text>}
+                    </div>
                   </Col>
 
                   <Col xs={24} md={12}>
-                    <Controller
-                      control={passwordForm.control}
-                      name="newPassword"
-                      render={({ field, fieldState }) => (
-                        <div className="profile-form-item">
-                          <Text strong>Mật khẩu mới</Text>
-                          <Input.Password
-                            {...field}
-                            size="large"
-                            placeholder="Tối thiểu 6 ký tự"
-                            status={fieldState.error ? 'error' : ''}
-                          />
-                          {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
-                        </div>
-                      )}
-                    />
+                    <div className="profile-form-item">
+                      <Text strong>Mật khẩu mới</Text>
+                      <Input.Password
+                        value={passwordValues.newPassword}
+                        onChange={(event) => updatePasswordField('newPassword', event.target.value)}
+                        size="large"
+                        placeholder="Tối thiểu 6 ký tự"
+                        autoComplete="new-password"
+                        status={passwordErrors.newPassword ? 'error' : ''}
+                      />
+                      {passwordErrors.newPassword && <Text type="danger">{passwordErrors.newPassword}</Text>}
+                    </div>
                   </Col>
 
                   <Col xs={24} md={12}>
-                    <Controller
-                      control={passwordForm.control}
-                      name="confirmPassword"
-                      render={({ field, fieldState }) => (
-                        <div className="profile-form-item">
-                          <Text strong>Xác nhận mật khẩu mới</Text>
-                          <Input.Password
-                            {...field}
-                            size="large"
-                            placeholder="Nhập lại mật khẩu mới"
-                            status={fieldState.error ? 'error' : ''}
-                          />
-                          {fieldState.error && <Text type="danger">{fieldState.error.message}</Text>}
-                        </div>
-                      )}
-                    />
+                    <div className="profile-form-item">
+                      <Text strong>Xác nhận mật khẩu mới</Text>
+                      <Input.Password
+                        value={passwordValues.confirmPassword}
+                        onChange={(event) => updatePasswordField('confirmPassword', event.target.value)}
+                        size="large"
+                        placeholder="Nhập lại mật khẩu mới"
+                        autoComplete="new-password"
+                        status={passwordErrors.confirmPassword ? 'error' : ''}
+                      />
+                      {passwordErrors.confirmPassword && <Text type="danger">{passwordErrors.confirmPassword}</Text>}
+                    </div>
                   </Col>
                 </Row>
 

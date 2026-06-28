@@ -91,7 +91,6 @@ const SUB_MENUS: Record<string, SubItem[]> = {
     { key: '/reports/overview',  icon: <BarChartOutlined />,    label: 'Tổng quan' },
     { key: '/reports/customers', icon: <TeamOutlined />,        label: 'Khách hàng' },
     { key: '/reports/contracts', icon: <FileProtectOutlined />, label: 'Hợp đồng' },
-    { key: '/reports/seo',       icon: <GlobalOutlined />,      label: 'SEO' },
     { key: '/reports/leads',     icon: <TeamOutlined />,        label: 'Lead / CRM' },
     { key: '/reports/history',   icon: <HistoryOutlined />,     label: 'Lịch sử gửi' },
   ],

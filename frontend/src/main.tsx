@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import ReactDOM from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -17,21 +17,30 @@ const queryClient = new QueryClient({
 })
 
 function ThemeApp() {
-  const { primaryColor } = useThemeStore()
+  const { isDark, primaryColor } = useThemeStore()
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light'
+  }, [isDark])
+
   return (
     <ConfigProvider
       locale={viVN}
       theme={{
-        algorithm: theme.defaultAlgorithm,
+        algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
         token: {
           colorPrimary: primaryColor,
           borderRadius: 8,
           colorSuccess:  '#10b981',
           colorWarning:  '#f59e0b',
           colorError:    '#ef4444',
-          colorBgLayout: '#f8fafc',
-          colorBgContainer: '#ffffff',
-          colorBgBase: '#ffffff',
+          colorBgLayout: isDark ? '#07111f' : '#f8fafc',
+          colorBgContainer: isDark ? '#0f1b2d' : '#ffffff',
+          colorBgBase: isDark ? '#07111f' : '#ffffff',
+          colorBorder: isDark ? '#243247' : '#d9d9d9',
+          colorBorderSecondary: isDark ? '#1f2a3a' : '#f0f0f0',
+          colorText: isDark ? '#dbeafe' : '#0f172a',
+          colorTextSecondary: isDark ? '#94a3b8' : '#64748b',
           fontFamily: "'Inter', system-ui, 'Segoe UI', Roboto, sans-serif",
           fontSize: 14,
         },
